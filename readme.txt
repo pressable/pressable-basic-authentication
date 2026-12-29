@@ -19,7 +19,7 @@ The Pressable Basic Authentication plugin enforces HTTP Basic Authentication acr
 * Allows super administrators to bypass authentication for seamless management.
 * Lets the MyPressable WP Admin button sign in: a request carrying a valid, unexpired Pressable OnePress Login token passes, while that plugin is active.
 * Integrates with WordPress's authentication system for user verification.
-* Requires a login for the WordPress REST API: a WordPress session, an application password, or a request signed by Jetpack.
+* Requires a login for the WordPress REST API: a WordPress session or, under /wp-json/, an application password or a request signed by Jetpack.
 * Provides a mechanism to log out of Basic Authentication sessions.​
 
 == Frequently Asked Questions ==​
@@ -49,10 +49,10 @@ No manual installation is necessary.​
 = 1.0.7 =
 * Fixed: published posts, pages, comments, media links and author names could be
   read without a login through the WordPress REST API. It now needs a WordPress
-  session, an application password or a request signed by Jetpack. Jetpack's own
-  REST endpoints are unchanged. JavaScript on another domain can no longer call
-  these endpoints with an application password, because the check a browser makes
-  first carries no login.
+  session or, under /wp-json/, an application password or a request signed by
+  Jetpack. Jetpack's own REST endpoints are unchanged. JavaScript on another domain
+  can no longer call these endpoints with an application password, because the check
+  a browser makes first carries no login.
 * Fixed: a page on another site could use a password the browser remembered, or an
   open session, to read published content or make changes through the REST API as
   the visitor. Such a request can no longer do either.
@@ -69,7 +69,8 @@ No manual installation is necessary.​
   something while loading. Output from a plugin that loads earlier still has to be
   fixed in that plugin.
 * Fixed: pages cached before Basic Authentication was turned on stayed public until
-  they expired. Activating the plugin now clears the page cache and the edge cache.
+  they expired. Activating or updating the plugin now clears the page cache and the
+  edge cache.
 * The plugin header now declares the PHP and WordPress versions it requires.
 
 = 1.0.6 =

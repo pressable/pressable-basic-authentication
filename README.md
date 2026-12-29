@@ -11,11 +11,11 @@ This plugin implements server-level Basic Authentication for your WordPress site
 - Sites that need an additional layer of security before the WordPress login
 
 Key features:
-- Forces Basic Authentication for all requests, except: WordPress AJAX, cron and WP-CLI; XML-RPC; the Jetpack REST namespace; a MyPressable WP Admin one-click login carrying a valid, unexpired Pressable OnePress Login token while that plugin is active; and any request from a user already logged in to WordPress
-- Requires a login for the REST API too. The `wp/v2` and `wp/v3` namespaces accept a WordPress session, an application password or a request signed by Jetpack, and answer anyone else with a JSON 401 instead of a password prompt. Cross-origin browser preflight (`OPTIONS`) requests are refused as well
+- Forces Basic Authentication for all requests, except: WordPress AJAX, cron and WP-CLI; XML-RPC; the Jetpack REST namespace under `/wp-json/`; a MyPressable WP Admin one-click login carrying a valid, unexpired Pressable OnePress Login token while that plugin is active; and any request from a user already logged in to WordPress
+- Requires a login for the REST API too. Under `/wp-json/`, the `wp/v2` and `wp/v3` namespaces accept a WordPress session, an application password or a request signed by Jetpack, and answer anyone else with a JSON 401 instead of a password prompt. The `?rest_route=` and `/index.php/wp-json/` forms get the usual prompt, and application passwords do not work there. Cross-origin browser preflight (`OPTIONS`) requests are refused as well
 - Integrates with WordPress user database for authentication
 - Handles logout functionality properly
-- Prevents caching of authentication requests, and clears cached pages when it is activated
+- Prevents caching of authentication requests, and clears cached pages when it is activated or updated
 - Logs failed authentication attempts
 - Bypasses authentication for Super Admins in multisite installations
 - Redirects authenticated users away from wp-login.php

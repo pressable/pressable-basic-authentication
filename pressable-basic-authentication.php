@@ -26,6 +26,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Pressable_Basic_Auth {
 
 	/**
+	 * Same as the version in the plugin header. Changing it clears the caches once on
+	 * every site that updates.
+	 */
+	const VERSION = '1.0.7';
+
+	/**
+	 * Option holding the version that last cleared the caches on this site.
+	 */
+	const VERSION_OPTION = 'pressable_basic_auth_version';
+
+	/**
 	 * Cookie recording that a logout has already made the browser drop its password.
 	 */
 	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
@@ -117,6 +128,25 @@ class Pressable_Basic_Auth {
 	 */
 	public function handle_activation( $plugin ) {
 		if ( plugin_basename( __FILE__ ) === $plugin ) {
+			update_option( self::VERSION_OPTION, self::VERSION );
+			$this->clear_page_caches();
+		}
+	}
+
+	/**
+	 * Clears cached pages the first time a new version runs.
+	 *
+	 * An update does not activate the plugin again, and a REST answer cached while an
+	 * older version left the REST API open is served without running WordPress. The
+	 * option belongs to one site, so each site of a network clears its own domain.
+	 */
+	private function clear_page_caches_after_update() {
+		if ( self::VERSION === get_option( self::VERSION_OPTION ) ) {
+			return;
+		}
+
+		// True for only one of several requests that arrive together.
+		if ( update_option( self::VERSION_OPTION, self::VERSION ) ) {
 			$this->clear_page_caches();
 		}
 	}
@@ -139,7 +169,7 @@ class Pressable_Basic_Auth {
 		$edge_cache = Edge_Cache_Plugin::get_instance();
 
 		if ( is_callable( array( $edge_cache, 'purge_domain_now' ) ) ) {
-			$edge_cache->purge_domain_now( 'basic-auth-activated' );
+			$edge_cache->purge_domain_now( 'basic-auth' );
 		}
 	}
 
@@ -152,6 +182,12 @@ class Pressable_Basic_Auth {
 	 * and nothing here can recall output that has already gone.
 	 */
 	private function hold_output() {
+		// While being activated in the dashboard this file loads after `plugins_loaded`,
+		// so nothing would release the buffer.
+		if ( did_action( 'plugins_loaded' ) ) {
+			return;
+		}
+
 		if ( ! $this->is_cli_request() && ! headers_sent() && ob_start() ) {
 			$this->held_level = ob_get_level();
 		}
@@ -188,6 +224,8 @@ class Pressable_Basic_Auth {
 	 * Initialize the plugin
 	 */
 	public function init() {
+		$this->clear_page_caches_after_update();
+
 		if ( $this->skip_request() ) {
 			if ( $this->waived_by_path ) {
 				// The response may be a REST answer, or a refusal, that must not be replayed.

@@ -15,4 +15,17 @@ wp( 'option', 'update', 'test_page_cache', 'not called' );
 wp( 'option', 'update', 'test_edge_purge', 'not called' );
 wp( 'plugin', 'activate', 'pressable-basic-authentication' );
 check( 'cleared' === wp( 'option', 'get', 'test_page_cache' ), 'activating the plugin clears the page cache' );
-check( 'basic-auth-activated' === wp( 'option', 'get', 'test_edge_purge' ), 'activating the plugin clears the edge cache' );
+check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge' ), 'activating the plugin clears the edge cache' );
+
+wp( 'option', 'update', 'test_edge_purge', 'not called' );
+( new Browser() )->request( '/' );
+check( 'not called' === wp( 'option', 'get', 'test_edge_purge' ), 'the next visit does not clear the caches again' );
+
+wp( 'plugin', 'activate', 'zz-signed-request' );
+check( 'not called' === wp( 'option', 'get', 'test_edge_purge' ), 'activating another plugin leaves the caches alone' );
+wp( 'plugin', 'deactivate', 'zz-signed-request' );
+
+// An update replaces the files without activating the plugin again.
+wp( 'option', 'update', 'pressable_basic_auth_version', '1.0.6', '--skip-plugins' );
+( new Browser() )->request( '/' );
+check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge' ), 'the first visit after an update clears the caches' );

@@ -76,6 +76,10 @@ function wp_doing_cron() {
 	return ! empty( $GLOBALS['wp_doing_cron'] );
 }
 
+function did_action( $hook ) {
+	return 0;
+}
+
 require __DIR__ . '/../pressable-basic-authentication.php';
 
 $failures = array();
@@ -97,6 +101,9 @@ function check( $passed, $description ) {
 	$failures[] = $description;
 	echo "  FAIL  $description\n";
 }
+
+preg_match( '/^Version: (\S+)/m', file_get_contents( __DIR__ . '/../pressable-basic-authentication.php' ), $header );
+check( Pressable_Basic_Auth::VERSION === ( $header[1] ?? '' ), 'the VERSION constant matches the plugin header' );
 
 /**
  * Finds the hook a given method of the plugin class was registered against.

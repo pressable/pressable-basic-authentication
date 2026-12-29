@@ -100,6 +100,15 @@ final class Pressable_OnePress_Login_Plugin {
 	}
 }
 
+function did_action( $hook ) {
+	return 0;
+}
+
+// The caches were already cleared for this version.
+function get_option( $name ) {
+	return Pressable_Basic_Auth::VERSION;
+}
+
 require __DIR__ . '/../../pressable-basic-authentication.php';
 new Pressable_OnePress_Login_Plugin();
 
