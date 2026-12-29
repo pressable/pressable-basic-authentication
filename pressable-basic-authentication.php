@@ -8,7 +8,9 @@
 /*
 Plugin Name: Hosting Basic Authentication
 Description: Forces all users to authenticate using Basic Authentication before accessing any page.
-Version: 1.0.6
+Version: 1.0.7
+Requires at least: 6.7
+Requires PHP: 8.1
 License: GPL2
 Text Domain: hosting-basic-authentication
 */
@@ -24,9 +26,38 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Pressable_Basic_Auth {
 
 	/**
+	 * Cookie recording that a logout has already made the browser drop its password.
+	 */
+	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
+
+	/**
+	 * Whether the challenge was waived only because of the path that was requested.
+	 *
+	 * @var bool
+	 */
+	private $waived_by_path = false;
+
+	/**
+	 * Whether something other than a cookie had authenticated the REST request before
+	 * WordPress ran its cookie check.
+	 *
+	 * @var bool
+	 */
+	private $rest_authenticated = false;
+
+	/**
+	 * Output buffer level opened by hold_output(), or 0 when none is held.
+	 *
+	 * @var int
+	 */
+	private $held_level = 0;
+
+	/**
 	 * Constructor
 	 */
 	public function __construct() {
+		$this->hold_output();
+
 		// Hook into WordPress before anything is outputted.
 		add_action( 'plugins_loaded', array( $this, 'init' ), 1 );
 
@@ -59,6 +90,80 @@ class Pressable_Basic_Auth {
 
 		// Hook into login page early
 		add_action( 'login_init', array( $this, 'maybe_redirect_from_login_page' ), 0 );
+
+		// The path waiver in should_skip_auth() lets a REST request through to the point
+		// where WordPress can recognise an application password, a nonce or a Jetpack
+		// signature, none of which exist yet on `plugins_loaded`. These close it again.
+		//
+		// WordPress's own cookie check runs at 100 and returns true for an anonymous
+		// request too, so what authenticated the request has to be noted before it. The
+		// decision is made after it, because answering earlier would skip that check, and
+		// with it the nonce validation that protects against forged requests.
+		add_filter( 'rest_authentication_errors', array( $this, 'note_rest_authentication' ), 99 );
+		add_filter( 'rest_authentication_errors', array( $this, 'require_rest_authentication' ), PHP_INT_MAX );
+
+		// WordPress hands a REST request to the REST API at priority 10 and exits.
+		add_action( 'parse_request', array( $this, 'challenge_unless_rest' ), 11 );
+	}
+
+	/**
+	 * Clears cached pages when the plugin is activated.
+	 *
+	 * A page cached while the site was open is served without running WordPress, so it
+	 * stays public after protection is turned on until it expires.
+	 */
+	public static function clear_page_caches() {
+		// WP Cloud's page cache keeps its pages in the object cache.
+		wp_cache_flush();
+
+		// Provided by WP Cloud. Absent elsewhere, and on a site without an edge cache.
+		if ( ! is_callable( array( 'Edge_Cache_Plugin', 'get_instance' ) ) ) {
+			return;
+		}
+
+		$edge_cache = Edge_Cache_Plugin::get_instance();
+
+		if ( is_callable( array( $edge_cache, 'purge_domain_now' ) ) ) {
+			$edge_cache->purge_domain_now( 'basic-auth-activated' );
+		}
+	}
+
+	/**
+	 * Holds back anything other plugins print while they load.
+	 *
+	 * Output sent before the 401 stops its headers from being sent, so a single stray
+	 * character in another plugin left the visitor with no prompt and no way to sign in.
+	 * Only plugins loaded after this one are covered. They load in alphabetical order,
+	 * and nothing here can recall output that has already gone.
+	 */
+	private function hold_output() {
+		if ( ! $this->is_cli_request() && ! headers_sent() && ob_start() ) {
+			$this->held_level = ob_get_level();
+		}
+	}
+
+	/**
+	 * Passes held output on, in its original place.
+	 */
+	private function release_output() {
+		// A plugin that opened a buffer of its own and left it open owns the top level.
+		// PHP flushes both at the end of the request.
+		if ( $this->held_level && ob_get_level() === $this->held_level ) {
+			ob_end_flush();
+		}
+
+		$this->held_level = 0;
+	}
+
+	/**
+	 * Drops held output, ahead of a response that replaces the page.
+	 */
+	private function discard_output() {
+		while ( $this->held_level && ob_get_level() >= $this->held_level && ob_end_clean() ) {
+			continue;
+		}
+
+		$this->held_level = 0;
 	}
 
 	/**
@@ -66,6 +171,12 @@ class Pressable_Basic_Auth {
 	 */
 	public function init() {
 		if ( $this->skip_request() ) {
+			// The response may be a REST answer, or a refusal, that must not be replayed.
+			if ( $this->waived_by_path ) {
+				$this->prevent_caching();
+			}
+
+			$this->release_output();
 			return;
 		}
 
@@ -74,6 +185,75 @@ class Pressable_Basic_Auth {
 
 		// Force authentication.
 		$this->force_basic_authentication();
+
+		// A logout still has a 401 to send, on `init`.
+		if ( ! isset( $_GET['basic-auth-logout'] ) ) {
+			$this->release_output();
+		}
+	}
+
+	/**
+	 * Records whether a REST request is authenticated before WordPress's cookie check.
+	 *
+	 * @param WP_Error|null|true $result Result of the authentication methods so far.
+	 * @return WP_Error|null|true The same result.
+	 */
+	public function note_rest_authentication( $result ) {
+		$this->rest_authenticated = true === $result;
+
+		return $result;
+	}
+
+	/**
+	 * Refuses a REST request from a caller who has not signed in.
+	 *
+	 * Applies to every route except Jetpack's, not only the ones exempted by path: the
+	 * `rest_route` query argument overrides the path, so an exempt path can be used to
+	 * reach any route. A JSON error rather than a challenge, so that a script's request
+	 * does not open a password prompt.
+	 *
+	 * @param WP_Error|null|true $result Result of WordPress's own authentication.
+	 * @return WP_Error|null|true
+	 */
+	public function require_rest_authentication( $result ) {
+		if ( is_wp_error( $result ) || $this->rest_authenticated || is_user_logged_in() ) {
+			return $result;
+		}
+
+		if ( ! $this->waived_by_path ) {
+			return $result;
+		}
+
+		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
+
+		if ( is_string( $route ) && 1 === preg_match( '#\A/jetpack(/|\z)#', $route ) ) {
+			return $result;
+		}
+
+		// WordPress treats a request without a nonce as anonymous even when the visitor is
+		// signed in. A theme's own script reads public content that way, so a valid session
+		// opens the gate, and WordPress still answers as it would any anonymous visitor.
+		if ( wp_validate_auth_cookie( '', 'logged_in' ) ) {
+			return $result;
+		}
+
+		return new WP_Error(
+			'pressable_basic_auth_required',
+			__( 'This site requires you to sign in.', 'hosting-basic-authentication' ),
+			array( 'status' => 401 )
+		);
+	}
+
+	/**
+	 * Challenges a request that was waived as a REST request but is not one.
+	 *
+	 * The query string can override the route in the path, and WordPress then serves an
+	 * ordinary page or feed from an exempt address.
+	 */
+	public function challenge_unless_rest() {
+		if ( $this->waived_by_path ) {
+			$this->force_basic_authentication();
+		}
 	}
 
 	/**
@@ -149,6 +329,17 @@ class Pressable_Basic_Auth {
 		// is only ever a logout, which an audit or session-tracking plugin can reasonably
 		// record as a real login.
 		//
+		// The exception is the visitor who typed their password at the prompt the logout
+		// itself produced. The browser sends that to the logout address, so treating it as
+		// one more logout refuses a correct password for as long as they keep trying.
+		if ( isset( $_GET['basic-auth-logout'] ) && isset( $_COOKIE[ self::LOGOUT_COOKIE ] ) ) {
+			$this->set_logout_cookie( false );
+			$this->sign_in_user( $user );
+			$this->discard_output();
+			wp_safe_redirect( home_url( '/' ) );
+			exit;
+		}
+
 		// Skipping wp_set_current_user() as well as the cookies is correct, not a
 		// shortcut: execution only reaches here when nobody is logged in -- a live session
 		// returns above -- so there is no established identity for the following
@@ -164,8 +355,58 @@ class Pressable_Basic_Auth {
 		}
 
 		// Log the user in programmatically.
+		$this->sign_in_user( $user );
+	}
+
+	/**
+	 * Starts a WordPress session for a user whose password has been checked.
+	 *
+	 * @param WP_User $user The user.
+	 */
+	private function sign_in_user( $user ) {
+		// The cookies only reach PHP on the next request. Without them in place now,
+		// wp-admin sees no session and redirects to the login page, and every nonce printed
+		// on this page belongs to no session and fails when it is used.
+		$expose = function ( $cookie, $expire, $expiration, $user_id, $scheme ) {
+			$names = array(
+				'auth'        => AUTH_COOKIE,
+				'secure_auth' => SECURE_AUTH_COOKIE,
+				'logged_in'   => LOGGED_IN_COOKIE,
+			);
+
+			if ( isset( $names[ $scheme ] ) ) {
+				$_COOKIE[ $names[ $scheme ] ] = $cookie;
+			}
+		};
+
+		add_action( 'set_auth_cookie', $expose, 10, 5 );
+		add_action( 'set_logged_in_cookie', $expose, 10, 5 );
+
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID );
+
+		remove_action( 'set_auth_cookie', $expose, 10 );
+		remove_action( 'set_logged_in_cookie', $expose, 10 );
+	}
+
+	/**
+	 * Sets or clears the logout cookie.
+	 *
+	 * @param bool $on Whether to set it.
+	 */
+	private function set_logout_cookie( $on ) {
+		setcookie(
+			self::LOGOUT_COOKIE,
+			$on ? '1' : '',
+			array(
+				'expires'  => $on ? time() + 5 * MINUTE_IN_SECONDS : 1,
+				'path'     => COOKIEPATH ? COOKIEPATH : '/',
+				'domain'   => (string) COOKIE_DOMAIN,
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
 	}
 
 	/**
@@ -253,6 +494,7 @@ class Pressable_Basic_Auth {
                 $position = strpos($haystack, '/' . trim($endpoint, '/') . '/');
 
                 if (false !== $position && !$this->path_runs_another_script(substr($haystack, 0, $position))) {
+                    $this->waived_by_path = true;
                     return true;
                 }
             }
@@ -416,6 +658,7 @@ class Pressable_Basic_Auth {
 	 * Sends authentication headers.
 	 */
 	private function send_auth_headers() {
+		$this->discard_output();
 		header( 'WWW-Authenticate: Basic realm="Restricted Area"' );
 		header( 'HTTP/1.1 401 Unauthorized' );
 		echo '<h1>' . esc_html__( 'Authentication Required', 'pressable-basic-auth' ) . '</h1>';
@@ -474,23 +717,27 @@ class Pressable_Basic_Auth {
 	}
 
 	/**
-	 * Handles Basic Auth logout by forcing a 401 response and then redirecting.
+	 * Ends the WordPress session and makes the browser drop its password.
+	 *
+	 * A browser forgets a password only when the server refuses it, so a logout has to
+	 * answer 401, and the browser answers that with a prompt on this same address.
 	 */
 	private function handle_basic_auth_logout() {
-		wp_logout(); // Log out from WordPress.
+		$this->discard_output();
+		wp_logout();
 
-		// Clear Basic Auth credentials by forcing a 401.
+		// The next password sent here counts as a new sign-in only once this one has been
+		// refused. When the browser sent none, because the session was enough, it may still
+		// hold one and answer the 401 with it unasked; accepting that would undo the logout.
+		$this->set_logout_cookie( ! empty( $_SERVER['PHP_AUTH_USER'] ) && ! empty( $_SERVER['PHP_AUTH_PW'] ) );
+
 		header( 'WWW-Authenticate: Basic realm="Restricted Area"' );
 		header( 'HTTP/1.1 401 Unauthorized' );
 
-		// Output a JavaScript-based redirect after the 401 response.
-		echo '<script>
-			setTimeout(function() {
-				window.location.href = "' . esc_url( home_url() ) . '";
-			}, 1000);
-		</script>';
+		// Shown to someone who cancels the prompt.
+		echo '<h1>' . esc_html__( 'You have been signed out', 'hosting-basic-authentication' ) . '</h1>';
+		echo '<p><a href="' . esc_url( home_url( '/' ) ) . '">' . esc_html__( 'Sign in again', 'hosting-basic-authentication' ) . '</a></p>';
 
-		// End execution to prevent further processing.
 		exit;
 	}
 
@@ -544,6 +791,7 @@ class Pressable_Basic_Auth {
 			}
 
 			// Safe redirect
+			$this->discard_output();
 			wp_safe_redirect( $redirect_url );
 			exit;
 		}
@@ -556,6 +804,12 @@ class Pressable_Basic_Auth {
 		header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );
 		header( 'Pragma: no-cache' );
 		header( 'Expires: Wed, 11 Jan 1984 05:00:00 GMT' );
+
+		// WP Cloud's page cache stores a page despite these headers, already expired, and
+		// can still serve that copy while it generates a new one.
+		if ( function_exists( 'batcache_cancel' ) ) {
+			batcache_cancel();
+		}
 	}
 
 	/**
@@ -597,6 +851,8 @@ class Pressable_Basic_Auth {
 		return ( 'cli' === php_sapi_name() || ( defined( 'WP_CLI' ) && WP_CLI ) );
 	}
 }
+
+register_activation_hook( __FILE__, array( 'Pressable_Basic_Auth', 'clear_page_caches' ) );
 
 // Initialize the plugin.
 new Pressable_Basic_Auth();

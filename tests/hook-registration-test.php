@@ -76,6 +76,8 @@ function wp_doing_cron() {
 	return ! empty( $GLOBALS['wp_doing_cron'] );
 }
 
+function register_activation_hook( $file, $callback ) {}
+
 require __DIR__ . '/../pressable-basic-authentication.php';
 
 $failures = array();
@@ -172,13 +174,14 @@ check(
 // handling it would suppress the spurious session -- so the symptom it was added
 // for would look fixed -- while also skipping the 401, readmitting the
 // unauthenticated caller the logout move excluded. Below the cookie calls it would
-// be inert. Anchoring on the LAST send_auth_headers() rather than wp_authenticate()
+// be inert. The sign-in after a logout sits between the two and is covered by
+// tests/integration. Anchoring on the LAST send_auth_headers() rather than wp_authenticate()
 // is deliberate: between the two, a guard still clears every ordering check yet lets
 // INVALID credentials bypass the challenge.
 $force          = source_of( 'force_basic_authentication' );
 $guard_at       = strpos( $force, "\$_GET['basic-auth-logout']" );
 $last_challenge = strrpos( $force, 'send_auth_headers(' );
-$cookie_at      = strpos( $force, 'wp_set_auth_cookie(' );
+$cookie_at      = strrpos( $force, 'sign_in_user(' );
 
 check(
 	false !== $guard_at && false !== $last_challenge && $guard_at > $last_challenge,
@@ -187,7 +190,7 @@ check(
 
 check(
 	false !== $guard_at && false !== $cookie_at && $guard_at < $cookie_at,
-	'the logout guard sits before wp_set_auth_cookie(), so a logout establishes no session'
+	'the logout guard sits before the sign-in, so a logout establishes no session'
 );
 
 // Position alone would be satisfied by a guard whose body no longer returns.
