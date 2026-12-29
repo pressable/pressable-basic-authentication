@@ -42,9 +42,10 @@ class Pressable_Basic_Auth {
 	const NETWORK_ACTIVATION_OPTION = 'pressable_basic_auth_network_activation';
 
 	/**
-	 * Scheduled event that clears the edge cache again after an attempt failed.
+	 * Option holding the time from which to clear the edge cache again. It exists only
+	 * while the edge cache has not been cleared successfully.
 	 */
-	const EDGE_CACHE_EVENT = 'pressable_basic_auth_clear_edge_cache';
+	const EDGE_CACHE_RETRY_OPTION = 'pressable_basic_auth_edge_cache_retry';
 
 	/**
 	 * Cookie recording that the browser held no password once a logout was refused, so the
@@ -136,8 +137,6 @@ class Pressable_Basic_Auth {
 		// a visitor in between would have an open page cached again.
 		add_action( 'activated_plugin', array( $this, 'handle_activation' ), 10, 2 );
 
-		add_action( self::EDGE_CACHE_EVENT, array( $this, 'clear_edge_cache' ) );
-
 		// WordPress hands a REST request to the REST API at priority 10 and exits.
 		add_action( 'parse_request', array( $this, 'challenge_unless_rest' ), 11 );
 	}
@@ -204,12 +203,12 @@ class Pressable_Basic_Auth {
 	}
 
 	/**
-	 * Clears the edge cache, and tries again later if that fails.
+	 * Clears the edge cache.
 	 *
-	 * The purge is a network request. The version is recorded before it, so without another
-	 * attempt one failure would leave the pages public until they expire.
+	 * The purge is a network request, and the version is recorded before it. If it fails
+	 * and is not repeated, the pages stay public until they expire.
 	 */
-	public function clear_edge_cache() {
+	private function clear_edge_cache() {
 		// Provided by WP Cloud. Absent elsewhere, and on a site without an edge cache.
 		if ( ! is_callable( array( 'Edge_Cache_Plugin', 'get_instance' ) ) ) {
 			return;
@@ -221,8 +220,30 @@ class Pressable_Basic_Auth {
 			return;
 		}
 
-		if ( false === $edge_cache->purge_domain_now( 'basic-auth' ) ) {
-			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::EDGE_CACHE_EVENT );
+		// Set beforehand, so that a request that dies during the purge is repeated too.
+		update_option( self::EDGE_CACHE_RETRY_OPTION, time() + 5 * MINUTE_IN_SECONDS );
+
+		if ( false !== $edge_cache->purge_domain_now( 'basic-auth' ) ) {
+			delete_option( self::EDGE_CACHE_RETRY_OPTION );
+		}
+	}
+
+	/**
+	 * Clears the edge cache again when an earlier attempt failed.
+	 *
+	 * Not a scheduled event: WordPress starts those on `init`, which a visitor who is
+	 * asked for a password never reaches, and WP Cloud does not run them on time itself.
+	 */
+	private function retry_edge_cache() {
+		$due = (int) get_option( self::EDGE_CACHE_RETRY_OPTION, 0 );
+
+		if ( ! $due || time() < $due ) {
+			return;
+		}
+
+		// True for only one of several requests that arrive together.
+		if ( update_option( self::EDGE_CACHE_RETRY_OPTION, time() + 5 * MINUTE_IN_SECONDS ) ) {
+			$this->clear_edge_cache();
 		}
 	}
 
@@ -278,6 +299,7 @@ class Pressable_Basic_Auth {
 	 */
 	public function init() {
 		$this->clear_page_caches_after_update();
+		$this->retry_edge_cache();
 
 		if ( $this->skip_request() ) {
 			if ( $this->waived_by_path ) {
