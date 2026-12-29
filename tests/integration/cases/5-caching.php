@@ -1,0 +1,16 @@
+<?php
+// Nothing the plugin guards is stored by the page cache, and pages cached while the
+// site was open do not outlive turning protection on.
+
+foreach ( array( '/', '/wp-json/wp/v2/posts' ) as $path ) {
+	foreach ( array( 'refused' => new Browser(), 'signed-in' => signed_in_browser() ) as $label => $visitor ) {
+		$response = $visitor->request( $path );
+		check( isset( $response->headers['x-test-page-cache'] ), "a $label response for $path is kept out of the page cache" );
+		check( false !== strpos( implode( ',', $response->headers['cache-control'] ?? array() ), 'no-cache' ), "a $label response for $path is marked no-cache" );
+	}
+}
+
+wp( 'plugin', 'deactivate', 'pressable-basic-authentication' );
+wp( 'plugin', 'activate', 'pressable-basic-authentication' );
+check( 'cleared' === wp( 'option', 'get', 'test_page_cache' ), 'activating the plugin clears the page cache' );
+check( 'basic-auth-activated' === wp( 'option', 'get', 'test_edge_purge' ), 'activating the plugin clears the edge cache' );
