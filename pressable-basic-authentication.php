@@ -47,6 +47,13 @@ class Pressable_Basic_Auth {
 	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
 
 	/**
+	 * Cookie recording whether the browser may be remembering a password for this site:
+	 * `held` or `none`. Missing means unknown. It lasts as long as the browser remembers
+	 * a password, until it closes.
+	 */
+	const PASSWORD_COOKIE = 'pressable_basic_auth_password';
+
+	/**
 	 * Whether the challenge was waived only because of the path that was requested.
 	 *
 	 * @var bool
@@ -260,7 +267,9 @@ class Pressable_Basic_Auth {
 
 			// OnePress sets its cookies and redirects at a later priority, so anything
 			// released now would stop them. PHP passes the output on when it exits.
-			if ( ! $this->is_valid_onepress_login_request() ) {
+			if ( $this->is_valid_onepress_login_request() ) {
+				$this->note_password( $this->has_sent_password() );
+			} else {
 				$this->release_output();
 			}
 
@@ -442,6 +451,10 @@ class Pressable_Basic_Auth {
 
 		// Check if the user is already logged in.
 		if ( is_user_logged_in() ) {
+			if ( $this->has_sent_password() ) {
+				$this->note_password( true );
+			}
+
 			return;
 		}
 
@@ -472,7 +485,7 @@ class Pressable_Basic_Auth {
 		// itself produced. The browser sends that to the logout address, so treating it as
 		// one more logout refuses a correct password for as long as they keep trying.
 		if ( isset( $_GET['basic-auth-logout'] ) && isset( $_COOKIE[ self::LOGOUT_COOKIE ] ) ) {
-			$this->set_logout_cookie( false );
+			$this->set_cookie( self::LOGOUT_COOKIE, '', 1 );
 			$this->sign_in_user( $user );
 			$this->discard_output();
 			wp_safe_redirect( home_url( '/' ) );
@@ -523,6 +536,7 @@ class Pressable_Basic_Auth {
 		add_action( 'set_logged_in_cookie', $collect, 10, 5 );
 
 		$this->signed_in_with_password = true;
+		$this->note_password( true );
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID );
@@ -542,16 +556,43 @@ class Pressable_Basic_Auth {
 	}
 
 	/**
-	 * Sets or clears the logout cookie.
+	 * Whether the browser sent a user name and password with this request.
 	 *
-	 * @param bool $on Whether to set it.
+	 * @return bool
 	 */
-	private function set_logout_cookie( $on ) {
+	private function has_sent_password() {
+		return ! empty( $_SERVER['PHP_AUTH_USER'] ) && ! empty( $_SERVER['PHP_AUTH_PW'] );
+	}
+
+	/**
+	 * Records whether the browser may be remembering a password.
+	 *
+	 * Once it may be, only a refused password shows that it no longer is: a browser can
+	 * hold one for some addresses of the site and not send it to others.
+	 *
+	 * @param bool $held Whether the browser holds a password.
+	 */
+	private function note_password( $held ) {
+		$noted = $_COOKIE[ self::PASSWORD_COOKIE ] ?? '';
+
+		if ( 'held' !== $noted && ( $held || 'none' !== $noted ) ) {
+			$this->set_cookie( self::PASSWORD_COOKIE, $held ? 'held' : 'none', 0 );
+		}
+	}
+
+	/**
+	 * Sends a cookie that only this plugin reads.
+	 *
+	 * @param string $name    Cookie name.
+	 * @param string $value   Cookie value.
+	 * @param int    $expires When it expires, or 0 for when the browser closes.
+	 */
+	private function set_cookie( $name, $value, $expires ) {
 		setcookie(
-			self::LOGOUT_COOKIE,
-			$on ? '1' : '',
+			$name,
+			$value,
 			array(
-				'expires'  => $on ? time() + 5 * MINUTE_IN_SECONDS : 1,
+				'expires'  => $expires,
 				'path'     => COOKIEPATH ? COOKIEPATH : '/',
 				'domain'   => (string) COOKIE_DOMAIN,
 				'secure'   => is_ssl(),
@@ -878,10 +919,21 @@ class Pressable_Basic_Auth {
 		$this->discard_output();
 		wp_logout();
 
-		// The next password sent here counts as a new sign-in only once this one has been
-		// refused. When the browser sent none, because the session was enough, it may still
-		// hold one and answer the 401 with it unasked; accepting that would undo the logout.
-		$this->set_logout_cookie( ! empty( $_SERVER['PHP_AUTH_USER'] ) && ! empty( $_SERVER['PHP_AUTH_PW'] ) );
+		// The next password sent here counts as a new sign-in only once the browser holds
+		// none. When it sent none, because the session was enough, it may still hold one and
+		// answer the 401 with it unasked; accepting that would undo the logout. A visitor who
+		// came from the WP Admin button has usually never typed one.
+		$sent = $this->has_sent_password();
+
+		if ( $sent || 'none' === ( $_COOKIE[ self::PASSWORD_COOKIE ] ?? '' ) ) {
+			$this->set_cookie( self::LOGOUT_COOKIE, '1', time() + 5 * MINUTE_IN_SECONDS );
+		} else {
+			$this->set_cookie( self::LOGOUT_COOKIE, '', 1 );
+		}
+
+		if ( $sent ) {
+			$this->set_cookie( self::PASSWORD_COOKIE, 'none', 0 );
+		}
 
 		header( 'WWW-Authenticate: Basic realm="Restricted Area"' );
 		header( 'HTTP/1.1 401 Unauthorized' );

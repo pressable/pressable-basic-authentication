@@ -60,9 +60,9 @@ No manual installation is necessary.​
   ordinary page or feed without a login.
 * Fixed: after logging out, the browser refused a correct password until the visitor
   went to another page. Signing in at that prompt now works, and cancelling it shows
-  a signed-out message instead of another prompt. After signing in without a
-  password, for example with the WP Admin button, the first password typed after
-  logging out still has to be entered twice.
+  a signed-out message instead of another prompt. The password may still have to be
+  entered twice when the browser was already remembering one that it did not send
+  with the logout.
 * Fixed: a link on another site could sign a visitor out.
 * Fixed: opening /wp-admin/ directly signed the user in but sent them to the home
   page instead of the dashboard.

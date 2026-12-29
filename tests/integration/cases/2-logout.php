@@ -64,3 +64,38 @@ $browser = signed_in_browser();
 $browser->request( '/?basic-auth-logout=1', array( 'headers' => array( 'Sec-Fetch-Site: cross-site', 'Sec-Fetch-Mode: navigate' ) ) );
 $browser->credentials = null;
 check( 200 === $browser->request( '/' )->status, 'another site cannot sign the visitor out' );
+
+// The WP Admin button signs the visitor in without a password.
+wp( 'plugin', 'activate', 'zz-onepress-stand-in' );
+$press_button = function ( $browser ) {
+	$secret = bin2hex( random_bytes( 32 ) );
+	wp( 'eval', sprintf( 'update_user_meta( 1, "mpcp_auth_token", array( "value" => "%s", "exp" => time() + 60 ) );', md5( $secret ) ) );
+	$token = rtrim( strtr( base64_encode( "1-$secret-1-" . md5( 'test' ) ), '+/', '-_' ), '=' );
+	$browser->request( "/wp-login.php?mpcp_token=$token", array( 'headers' => array( 'User-Agent: test' ) ) );
+};
+
+$browser = new Browser();
+$press_button( $browser );
+$logout = logout_url( $browser->request( '/wp-admin/' ) );
+check( null !== $logout && prompts( $browser->request( $logout ) ), 'logging out after the WP Admin button is challenged' );
+$browser->credentials = 'admin:' . PASSWORD;
+check( 302 === $browser->request( $logout )->status, 'and the first password typed is accepted' );
+
+// The same browser signed in with a password earlier, and may still remember it.
+$browser->credentials = null;
+$press_button( $browser );
+$logout = logout_url( $browser->request( '/wp-admin/' ) );
+check( prompts( $browser->request( $logout ) ), 'logging out after a password and then the button is challenged' );
+$browser->credentials = 'admin:' . PASSWORD;
+check( prompts( $browser->request( $logout ) ), 'a password remembered from before the button does not undo the logout' );
+check( 302 === $browser->request( $logout )->status, 'and the one typed next is accepted' );
+
+// A logout that refused the password leaves the browser without one.
+$browser->request( logout_url( $browser->request( '/wp-admin/' ) ) );
+$browser->credentials = null;
+$press_button( $browser );
+$logout = logout_url( $browser->request( '/wp-admin/' ) );
+$browser->request( $logout );
+$browser->credentials = 'admin:' . PASSWORD;
+check( 302 === $browser->request( $logout )->status, 'once a password has been dropped, the next one typed is accepted at once' );
+wp( 'plugin', 'deactivate', 'zz-onepress-stand-in' );
