@@ -42,8 +42,14 @@ class Pressable_Basic_Auth {
 	const NETWORK_ACTIVATION_OPTION = 'pressable_basic_auth_network_activation';
 
 	/**
+	 * Scheduled event that clears the edge cache again after an attempt failed.
+	 */
+	const EDGE_CACHE_EVENT = 'pressable_basic_auth_clear_edge_cache';
+
+	/**
 	 * Cookie recording that the browser held no password once a logout was refused, so the
-	 * next one it sends was typed.
+	 * next one it sends was typed. It lasts until a password is accepted or the browser
+	 * closes, because the prompt can stay open for any length of time.
 	 */
 	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
 
@@ -130,6 +136,8 @@ class Pressable_Basic_Auth {
 		// a visitor in between would have an open page cached again.
 		add_action( 'activated_plugin', array( $this, 'handle_activation' ), 10, 2 );
 
+		add_action( self::EDGE_CACHE_EVENT, array( $this, 'clear_edge_cache' ) );
+
 		// WordPress hands a REST request to the REST API at priority 10 and exits.
 		add_action( 'parse_request', array( $this, 'challenge_unless_rest' ), 11 );
 	}
@@ -192,7 +200,16 @@ class Pressable_Basic_Auth {
 	private function clear_page_caches() {
 		// WP Cloud's page cache keeps its pages in the object cache.
 		wp_cache_flush();
+		$this->clear_edge_cache();
+	}
 
+	/**
+	 * Clears the edge cache, and tries again later if that fails.
+	 *
+	 * The purge is a network request. The version is recorded before it, so without another
+	 * attempt one failure would leave the pages public until they expire.
+	 */
+	public function clear_edge_cache() {
 		// Provided by WP Cloud. Absent elsewhere, and on a site without an edge cache.
 		if ( ! is_callable( array( 'Edge_Cache_Plugin', 'get_instance' ) ) ) {
 			return;
@@ -200,8 +217,12 @@ class Pressable_Basic_Auth {
 
 		$edge_cache = Edge_Cache_Plugin::get_instance();
 
-		if ( is_callable( array( $edge_cache, 'purge_domain_now' ) ) ) {
-			$edge_cache->purge_domain_now( 'basic-auth' );
+		if ( ! is_callable( array( $edge_cache, 'purge_domain_now' ) ) ) {
+			return;
+		}
+
+		if ( false === $edge_cache->purge_domain_now( 'basic-auth' ) ) {
+			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::EDGE_CACHE_EVENT );
 		}
 	}
 
@@ -487,7 +508,6 @@ class Pressable_Basic_Auth {
 		// itself produced. The browser sends that to the logout address, so treating it as
 		// one more logout refuses a correct password for as long as they keep trying.
 		if ( isset( $_GET['basic-auth-logout'] ) && isset( $_COOKIE[ self::LOGOUT_COOKIE ] ) ) {
-			$this->set_cookie( self::LOGOUT_COOKIE, '', 1 );
 			$this->sign_in_user( $user );
 			$this->discard_output();
 			wp_safe_redirect( home_url( '/' ) );
@@ -539,6 +559,10 @@ class Pressable_Basic_Auth {
 
 		$this->signed_in_with_password = true;
 		$this->note_password( true );
+
+		if ( isset( $_COOKIE[ self::LOGOUT_COOKIE ] ) ) {
+			$this->set_cookie( self::LOGOUT_COOKIE, '', 1 );
+		}
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID );
@@ -928,7 +952,7 @@ class Pressable_Basic_Auth {
 		$sent = $this->has_sent_password();
 
 		if ( $sent || 'none' === ( $_COOKIE[ self::PASSWORD_COOKIE ] ?? '' ) ) {
-			$this->set_cookie( self::LOGOUT_COOKIE, '1', time() + 5 * MINUTE_IN_SECONDS );
+			$this->set_cookie( self::LOGOUT_COOKIE, '1', 0 );
 		} else {
 			$this->set_cookie( self::LOGOUT_COOKIE, '', 1 );
 		}

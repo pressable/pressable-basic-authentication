@@ -16,6 +16,7 @@ class Edge_Cache_Plugin {
 
 	public function purge_domain_now( $action = '' ) {
 		update_option( 'test_edge_purge', $action );
+		return ! get_option( 'test_edge_purge_fails' );
 	}
 }
 

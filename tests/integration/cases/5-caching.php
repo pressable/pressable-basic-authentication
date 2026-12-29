@@ -30,3 +30,23 @@ wp( 'option', 'update', 'pressable_basic_auth_version', '1.0.6', '--skip-plugins
 ( new Browser() )->request( '/' );
 // Without --skip-plugins this command would itself clear the caches.
 check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge', '--skip-plugins' ), 'the first visit after an update clears the caches' );
+
+// The edge cache is cleared with a network request, which can fail.
+$retry   = 'pressable_basic_auth_clear_edge_cache';
+$retries = function () use ( $retry ) {
+	return substr_count( wp( 'cron', 'event', 'list', '--field=hook' ), $retry );
+};
+check( 0 === $retries(), 'clearing the edge cache is not repeated when it worked' );
+
+wp( 'option', 'update', 'test_edge_purge_fails', '1' );
+wp( 'plugin', 'deactivate', 'pressable-basic-authentication' );
+wp( 'plugin', 'activate', 'pressable-basic-authentication' );
+check( 1 === $retries(), 'a failed clear of the edge cache is scheduled again' );
+wp( 'cron', 'event', 'run', $retry );
+check( 1 === $retries(), 'and again after a second failure' );
+
+wp( 'option', 'update', 'test_edge_purge_fails', '0' );
+wp( 'option', 'update', 'test_edge_purge', 'not called' );
+wp( 'cron', 'event', 'run', $retry );
+check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge' ), 'the scheduled attempt clears the edge cache' );
+check( 0 === $retries(), 'and nothing is scheduled once it has worked' );

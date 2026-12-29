@@ -20,6 +20,14 @@ check( prompts( $response ), 'logging out makes the browser drop its password' )
 check( false !== strpos( $response->body, 'signed out' ), 'logging out says so to someone who cancels the prompt' );
 check( false === stripos( $response->body, '<script' ), 'logging out does not send the visitor on to another prompt' );
 
+$noted = array_values( preg_grep( '/^pressable_basic_auth_logout=1/', $response->headers['set-cookie'] ?? array() ) );
+check( 1 === count( $noted ) && false === stripos( $noted[0], 'expires=' ), 'the prompt can stay open for any length of time' );
+
+$elsewhere = new Browser( 'admin:' . PASSWORD );
+$elsewhere->restore_cookies( $browser->cookies() );
+$elsewhere->request( '/' );
+check( ! isset( $elsewhere->cookies()['pressable_basic_auth_logout'] ), 'signing in at another address ends that logout too' );
+
 $stale = new Browser();
 $stale->restore_cookies( $session );
 check( prompts( $stale->request( '/' ) ), 'the old session no longer works after logging out' );

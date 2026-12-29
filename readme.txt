@@ -71,7 +71,7 @@ No manual installation is necessary.​
   fixed in that plugin.
 * Fixed: pages cached before Basic Authentication was turned on stayed public until
   they expired. Activating or updating the plugin now clears the page cache and the
-  edge cache.
+  edge cache, and tries the edge cache again later if clearing it fails.
 * The plugin header now declares the PHP and WordPress versions it requires.
 
 = 1.0.6 =
