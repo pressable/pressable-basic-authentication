@@ -42,7 +42,8 @@ class Pressable_Basic_Auth {
 	const NETWORK_ACTIVATION_OPTION = 'pressable_basic_auth_network_activation';
 
 	/**
-	 * Cookie recording that a logout has already made the browser drop its password.
+	 * Cookie recording that the browser held no password once a logout was refused, so the
+	 * next one it sends was typed.
 	 */
 	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
 
@@ -444,6 +445,11 @@ class Pressable_Basic_Auth {
 		// Extract credentials from headers.
 		$this->extract_basic_auth_credentials();
 
+		// Ahead of the Super Admin return, or the password they typed goes unrecorded.
+		if ( is_user_logged_in() && $this->has_sent_password() ) {
+			$this->note_password( true );
+		}
+
 		// Allow Super Admins to bypass authentication.
 		if ( is_multisite() && is_super_admin() ) {
 			return;
@@ -451,10 +457,6 @@ class Pressable_Basic_Auth {
 
 		// Check if the user is already logged in.
 		if ( is_user_logged_in() ) {
-			if ( $this->has_sent_password() ) {
-				$this->note_password( true );
-			}
-
 			return;
 		}
 

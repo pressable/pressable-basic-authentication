@@ -49,16 +49,17 @@ function do_action( $hook ) {
 	}
 }
 
+// The test signs a multisite Super Admin in with this header.
 function is_multisite() {
-	return false;
+	return isset( $_SERVER['HTTP_X_TEST_SUPER_ADMIN'] );
 }
 
 function is_super_admin() {
-	return false;
+	return is_multisite();
 }
 
 function is_user_logged_in() {
-	return false;
+	return is_multisite();
 }
 
 function is_ssl() {
@@ -113,6 +114,10 @@ function did_action( $hook ) {
 // The caches were already cleared for this version.
 function get_option( $name ) {
 	return Pressable_Basic_Auth::VERSION;
+}
+
+function get_site_option( $name, $default_value = false ) {
+	return $default_value;
 }
 
 require __DIR__ . '/../../pressable-basic-authentication.php';
