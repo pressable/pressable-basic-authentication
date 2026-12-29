@@ -171,9 +171,11 @@ class Pressable_Basic_Auth {
 	 */
 	public function init() {
 		if ( $this->skip_request() ) {
-			// The response may be a REST answer, or a refusal, that must not be replayed.
 			if ( $this->waived_by_path ) {
+				// The response may be a REST answer, or a refusal, that must not be replayed.
+				// It may still be refused, so output stays held until that is decided.
 				$this->prevent_caching();
+				return;
 			}
 
 			$this->release_output();
@@ -216,32 +218,44 @@ class Pressable_Basic_Auth {
 	 * @return WP_Error|null|true
 	 */
 	public function require_rest_authentication( $result ) {
-		if ( is_wp_error( $result ) || $this->rest_authenticated || is_user_logged_in() ) {
-			return $result;
-		}
-
 		if ( ! $this->waived_by_path ) {
 			return $result;
 		}
 
-		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
-
-		if ( is_string( $route ) && 1 === preg_match( '#\A/jetpack(/|\z)#', $route ) ) {
+		if ( is_wp_error( $result ) || $this->is_rest_request_allowed() ) {
+			$this->release_output();
 			return $result;
 		}
 
-		// WordPress treats a request without a nonce as anonymous even when the visitor is
-		// signed in. A theme's own script reads public content that way, so a valid session
-		// opens the gate, and WordPress still answers as it would any anonymous visitor.
-		if ( wp_validate_auth_cookie( '', 'logged_in' ) ) {
-			return $result;
-		}
+		$this->discard_output();
 
 		return new WP_Error(
 			'pressable_basic_auth_required',
 			__( 'This site requires you to sign in.', 'hosting-basic-authentication' ),
 			array( 'status' => 401 )
 		);
+	}
+
+	/**
+	 * Whether a REST request may be answered.
+	 *
+	 * @return bool
+	 */
+	private function is_rest_request_allowed() {
+		if ( $this->rest_authenticated || is_user_logged_in() ) {
+			return true;
+		}
+
+		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
+
+		if ( is_string( $route ) && 1 === preg_match( '#\A/jetpack(/|\z)#', $route ) ) {
+			return true;
+		}
+
+		// WordPress treats a request without a nonce as anonymous even when the visitor is
+		// signed in. A theme's own script reads public content that way, so a valid session
+		// opens the gate, and WordPress still answers as it would any anonymous visitor.
+		return (bool) wp_validate_auth_cookie( '', 'logged_in' );
 	}
 
 	/**
@@ -253,6 +267,7 @@ class Pressable_Basic_Auth {
 	public function challenge_unless_rest() {
 		if ( $this->waived_by_path ) {
 			$this->force_basic_authentication();
+			$this->release_output();
 		}
 	}
 
@@ -367,7 +382,8 @@ class Pressable_Basic_Auth {
 		// The cookies only reach PHP on the next request. Without them in place now,
 		// wp-admin sees no session and redirects to the login page, and every nonce printed
 		// on this page belongs to no session and fails when it is used.
-		$expose = function ( $cookie, $expire, $expiration, $user_id, $scheme ) {
+		$cookies = array();
+		$collect = function ( $cookie, $expire, $expiration, $user_id, $scheme ) use ( &$cookies ) {
 			$names = array(
 				'auth'        => AUTH_COOKIE,
 				'secure_auth' => SECURE_AUTH_COOKIE,
@@ -375,18 +391,28 @@ class Pressable_Basic_Auth {
 			);
 
 			if ( isset( $names[ $scheme ] ) ) {
-				$_COOKIE[ $names[ $scheme ] ] = $cookie;
+				$cookies[ $names[ $scheme ] ] = $cookie;
 			}
 		};
 
-		add_action( 'set_auth_cookie', $expose, 10, 5 );
-		add_action( 'set_logged_in_cookie', $expose, 10, 5 );
+		add_action( 'set_auth_cookie', $collect, 10, 5 );
+		add_action( 'set_logged_in_cookie', $collect, 10, 5 );
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID );
 
-		remove_action( 'set_auth_cookie', $expose, 10 );
-		remove_action( 'set_logged_in_cookie', $expose, 10 );
+		remove_action( 'set_auth_cookie', $collect, 10 );
+		remove_action( 'set_logged_in_cookie', $collect, 10 );
+
+		// WordPress announces the cookies before a filter can stop them being sent. One the
+		// browser never receives must not look like a session here.
+		$sent = implode( "\n", headers_list() );
+
+		foreach ( $cookies as $name => $cookie ) {
+			if ( false !== stripos( $sent, "Set-Cookie: $name=" ) ) {
+				$_COOKIE[ $name ] = $cookie;
+			}
+		}
 	}
 
 	/**

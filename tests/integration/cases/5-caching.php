@@ -11,6 +11,8 @@ foreach ( array( '/', '/wp-json/wp/v2/posts' ) as $path ) {
 }
 
 wp( 'plugin', 'deactivate', 'pressable-basic-authentication' );
+wp( 'option', 'update', 'test_page_cache', 'not called' );
+wp( 'option', 'update', 'test_edge_purge', 'not called' );
 wp( 'plugin', 'activate', 'pressable-basic-authentication' );
 check( 'cleared' === wp( 'option', 'get', 'test_page_cache' ), 'activating the plugin clears the page cache' );
 check( 'basic-auth-activated' === wp( 'option', 'get', 'test_edge_purge' ), 'activating the plugin clears the edge cache' );

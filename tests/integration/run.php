@@ -21,7 +21,7 @@ if ( 'cli' !== php_sapi_name() ) {
 const PASSWORD = 'correct horse';
 
 $site_dir = rtrim( $argv[1] ?? '', '/' );
-$site_url = rtrim( $argv[2] ?? 'http://localhost:8899', '/' );
+$site_url = rtrim( $argv[2] ?? 'http://127.0.0.1:8899', '/' );
 $failures = array();
 
 if ( ! is_file( "$site_dir/wp-load.php" ) ) {
@@ -164,7 +164,7 @@ function signed_in_browser() {
 $port   = parse_url( $site_url, PHP_URL_PORT ) ?: 80;
 $log    = tempnam( sys_get_temp_dir(), 'basic-auth-server' );
 $server = proc_open(
-	array( PHP_BINARY, '-d', 'output_buffering=0', '-S', "0.0.0.0:$port", '-t', $site_dir, __DIR__ . '/router.php' ),
+	array( PHP_BINARY, '-d', 'output_buffering=0', '-S', "127.0.0.1:$port", '-t', $site_dir, __DIR__ . '/router.php' ),
 	array( 1 => array( 'file', $log, 'a' ), 2 => array( 'file', $log, 'a' ) ),
 	$pipes
 );

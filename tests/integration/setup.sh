@@ -5,7 +5,7 @@
 # Needs PHP, WP-CLI and a MySQL/MariaDB server. It DROPS the database it is given.
 #
 #   SITE_DIR     where to install WordPress (default: a new temporary directory)
-#   SITE_URL     address it will be served on (default: http://localhost:8899)
+#   SITE_URL     address it will be served on (default: http://127.0.0.1:8899)
 #   WP_VERSION   WordPress version (default: latest)
 #   DB_HOST, DB_NAME, DB_USER, DB_PASSWORD
 #   PLUGIN_FILE  plugin file to test (default: the one in this checkout)
@@ -14,7 +14,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 site_dir="${SITE_DIR:-$(mktemp -d)}"
-site_url="${SITE_URL:-http://localhost:8899}"
+site_url="${SITE_URL:-http://127.0.0.1:8899}"
 plugin_file="${PLUGIN_FILE:-$root/pressable-basic-authentication.php}"
 
 mkdir -p "$site_dir"

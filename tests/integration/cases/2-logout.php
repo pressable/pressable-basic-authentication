@@ -25,8 +25,10 @@ check( prompts( $stale->request( '/' ) ), 'the old session no longer works after
 
 $response = $browser->request( $logout );
 check( 302 === $response->status, 'the password typed at that prompt is accepted' );
+$browser->credentials = null;
 $response = $browser->request( $response->headers['location'][0] ?? '/missing' );
-check( 200 === $response->status && leaks( $response ), 'signing in again after logging out opens the site' );
+check( 200 === $response->status && leaks( $response ), 'that password starts a new session, without being sent again' );
+$browser->credentials = 'admin:' . PASSWORD;
 
 $response = $browser->request( logout_url( $browser->request( '/wp-admin/' ) ) );
 check( prompts( $response ), 'logging out a second time works too' );

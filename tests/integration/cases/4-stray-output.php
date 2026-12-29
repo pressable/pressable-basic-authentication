@@ -15,4 +15,8 @@ $browser->credentials = null;
 check( 200 === $browser->request( '/' )->status, 'the session it starts is kept' );
 check( prompts( $browser->request( '/?basic-auth-logout=1' ) ), 'logging out still reaches the browser' );
 
+check( prompts( ( new Browser() )->request( '/wp-json/wp/v2/posts?rest_route=&feed=rss2' ) ), 'the prompt appears for an ordinary page behind an exempt address' );
+$response = ( new Browser() )->request( '/wp-json/wp/v2/posts' );
+check( 401 === $response->status && isset( $response->json->code ), 'the REST API still answers with a JSON 401' );
+
 wp( 'plugin', 'deactivate', 'zz-stray-output' );
