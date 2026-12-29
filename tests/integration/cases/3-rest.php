@@ -89,13 +89,24 @@ check( 401 === $browser->request( '/wp-json/wp/v2/posts?_jsonp=read' )->status, 
 
 // A browser resends a remembered password with a form that another site submits, and
 // WordPress asks for no nonce when the user was not signed in by a cookie.
-$forged = array( 'body' => array( 'title' => 'Forged', 'status' => 'draft' ) );
-foreach ( array( '/wp/v2/posts', '/jetpack/v4/connection' ) as $route ) {
-	$response = ( new Browser( 'admin:' . PASSWORD ) )->request( "/?rest_route=$route", $forged + array( 'headers' => array( 'Origin: https://other.example' ) ) );
-	check( 401 === $response->status, "another site cannot use a remembered password on $route" );
-}
+$forged     = array( 'body' => array( 'title' => 'Forged', 'status' => 'draft' ) );
+$from_other = array( 'headers' => array( 'Origin: https://other.example', 'Sec-Fetch-Site: cross-site', 'Sec-Fetch-Mode: navigate' ) );
+$link       = '/?rest_route=/wp/v2/posts&_method=POST&title=Forged&status=draft';
+check( 401 === ( new Browser( 'admin:' . PASSWORD ) )->request( '/?rest_route=/wp/v2/posts', $forged + $from_other )->status, 'a form on another site cannot use a remembered password' );
+check( 401 === ( new Browser( 'admin:' . PASSWORD ) )->request( $link )->status, 'nor can a link that asks for a write' );
+wp( 'plugin', 'activate', 'zz-signed-request' );
+$response = ( new Browser( 'admin:' . PASSWORD ) )->request( '/?rest_route=/jetpack/v4/test-user', $from_other );
+check( 200 === $response->status && 0 === $response->json, 'nor does it reach a Jetpack route as the user' );
+wp( 'plugin', 'deactivate', 'zz-signed-request' );
 $response = ( new Browser( 'admin:' . PASSWORD ) )->request( '/?rest_route=/wp/v2/posts', $forged );
 check( 201 === $response->status, 'a script that sends the password itself still can' );
+
+// A service that returns the visitor to a plugin's callback address.
+$returning = array( 'headers' => array( 'Sec-Fetch-Site: cross-site', 'Sec-Fetch-Mode: navigate' ) );
+check( 200 === $browser->request( '/?rest_route=/wp/v2/posts', $returning )->status, 'another site can send a signed-in visitor to a REST address' );
+check( 200 === ( new Browser( 'admin:' . PASSWORD ) )->request( '/?rest_route=/wp/v2/posts', $returning )->status, 'and one whose browser signs in on the way' );
+check( prompts( ( new Browser() )->request( '/?rest_route=/wp/v2/posts', $returning ) ), 'but not one who has not signed in' );
+check( 401 === ( new Browser() )->request( '/wp-json/wp/v2/posts', $returning )->status, 'nor one who has not signed in to an exempt address' );
 
 wp( 'plugin', 'activate', 'zz-signed-request' );
 $response = $anonymous->request( '/wp-json/wp/v2/posts', array( 'headers' => array( 'X-Test-Signature: valid' ) ) );

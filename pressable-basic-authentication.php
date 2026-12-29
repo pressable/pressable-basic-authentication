@@ -246,6 +246,13 @@ class Pressable_Basic_Auth {
 			return $result;
 		}
 
+		// A browser adds a remembered password to a request that another site makes, and
+		// WordPress asks for a nonce only when a cookie signed the user in. Treat it as
+		// WordPress treats a cookie without a nonce, or that site could act as the user.
+		if ( $this->signed_in_with_password && $this->is_sent_by_another_site() ) {
+			wp_set_current_user( 0 );
+		}
+
 		// Output stays held: WordPress has not sent the status and headers of its answer
 		// yet. PHP passes it on at the end of the request.
 		if ( is_wp_error( $result ) || $this->is_rest_request_allowed() ) {
@@ -267,13 +274,6 @@ class Pressable_Basic_Auth {
 	 * @return bool
 	 */
 	private function is_rest_request_allowed() {
-		// A browser adds a remembered password to a request that another site makes, and
-		// WordPress asks for a nonce only when a cookie signed the user in. Accepting it
-		// would let that site act as the user.
-		if ( $this->signed_in_with_password && $this->is_sent_by_another_site() ) {
-			return false;
-		}
-
 		if ( $this->rest_authenticated || is_user_logged_in() ) {
 			return true;
 		}
@@ -287,7 +287,11 @@ class Pressable_Basic_Auth {
 		// WordPress treats a request without a nonce as anonymous even when the visitor is
 		// signed in. A theme's own script reads public content that way, so a valid session
 		// opens the gate, and WordPress still answers as it would any anonymous visitor.
-		return ! $this->is_sent_by_another_site() && wp_validate_auth_cookie( '', 'logged_in' );
+		// Another site may send the visitor here, as a service does when it returns to a
+		// plugin's callback address, because it cannot read the page that opens.
+		$opens_page = 'navigate' === ( $_SERVER['HTTP_SEC_FETCH_MODE'] ?? '' );
+
+		return ( $opens_page || ! $this->is_sent_by_another_site() ) && wp_validate_auth_cookie( '', 'logged_in' );
 	}
 
 	/**
@@ -306,10 +310,11 @@ class Pressable_Basic_Auth {
 			return ! is_allowed_http_origin( $origin );
 		}
 
-		// Loading a script sends no Origin header. Browsers describe it here instead, except
-		// over plain HTTP and in older versions of Safari. WordPress only answers with a
-		// script when `_jsonp` is set, so without that there is nothing for a page to read.
-		$sent_by = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? ( isset( $_GET['_jsonp'] ) ? 'unknown' : 'none' );
+		// A link or a script sends no Origin header. Browsers describe it here instead, except
+		// over plain HTTP and in older versions of Safari. Without that, only these two can
+		// do harm: `_jsonp` answers with a script, and `_method` turns a link into a write.
+		$unlabelled = isset( $_GET['_jsonp'] ) || isset( $_GET['_method'] ) ? 'unknown' : 'none';
+		$sent_by    = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? $unlabelled;
 
 		return ! in_array( $sent_by, array( 'none', 'same-origin' ), true );
 	}
