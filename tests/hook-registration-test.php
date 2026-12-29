@@ -103,21 +103,27 @@ function check( $passed, $description ) {
 /**
  * Finds the hook a given method of the plugin class was registered against.
  *
+ * A method registered twice counts as not found: a second hook could run it at a time
+ * the assertions below never look at.
+ *
  * @param string $method Method name.
- * @return array|null The recorded registration, or null when unregistered.
+ * @return array|null The recorded registration, or null unless there is exactly one.
  */
 function registration_for( $method ) {
+	$registrations = array();
+
 	foreach ( $GLOBALS['hooks'] as $registration ) {
 		if ( is_array( $registration['callback'] ) && $registration['callback'][1] === $method ) {
-			return $registration;
+			$registrations[] = $registration;
 		}
 	}
 
-	return null;
+	return 1 === count( $registrations ) ? $registrations[0] : null;
 }
 
 /**
- * Returns the source of one method of the plugin class.
+ * Returns the source of one method of the plugin class, without its comments, so that
+ * code named only in a comment does not satisfy an assertion.
  *
  * @param string $method Method name.
  * @return string
@@ -130,16 +136,25 @@ function source_of( $method ) {
 	$reflected = new ReflectionMethod( 'Pressable_Basic_Auth', $method );
 	$lines     = file( $reflected->getFileName() );
 
-	return implode(
+	$source    = implode(
 		'',
 		array_slice( $lines, $reflected->getStartLine() - 1, $reflected->getEndLine() - $reflected->getStartLine() + 1 )
 	);
+	$code      = '';
+
+	foreach ( array_slice( token_get_all( '<?php ' . $source ), 1 ) as $token ) {
+		if ( ! is_array( $token ) || ! in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+			$code .= is_array( $token ) ? $token[1] : $token;
+		}
+	}
+
+	return $code;
 }
 
 echo "Basic Auth hook registration\n";
 
 $logout = registration_for( 'handle_logout_request' );
-check( null !== $logout, 'the logout handler is registered' );
+check( null !== $logout, 'the logout handler is registered exactly once' );
 check( null !== $logout && 'init' === $logout['hook'], "the logout handler is hooked to 'init'" );
 
 $boot = registration_for( 'init' );
