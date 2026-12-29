@@ -4,7 +4,7 @@ Tags: pressable, basic auth, authentication, security
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,6 +19,7 @@ The Pressable Basic Authentication plugin enforces HTTP Basic Authentication acr
 * Allows super administrators to bypass authentication for seamless management.
 * Lets the MyPressable WP Admin button sign in: a request carrying a valid, unexpired Pressable OnePress Login token passes, while that plugin is active.
 * Integrates with WordPress's authentication system for user verification.
+* Requires a login for the WordPress REST API: a WordPress session or, for /wp-json/wp/v2 and /wp-json/wp/v3, an application password or a request signed by Jetpack.
 * Provides a mechanism to log out of Basic Authentication sessions.​
 
 == Frequently Asked Questions ==​
@@ -44,6 +45,34 @@ No manual installation is necessary.​
 * Initial release​
 
 == Changelog ==
+
+= 1.0.7 =
+* Fixed: published posts, pages, comments, media links and author names could be
+  read without a login through the WordPress REST API. It now needs a WordPress
+  session or, for /wp-json/wp/v2 and /wp-json/wp/v3, an application password or a
+  request signed by Jetpack. Jetpack's own REST endpoints are unchanged. JavaScript on another domain
+  can no longer call these endpoints with an application password, because the check
+  a browser makes first carries no login.
+* Fixed: a page on another site could use a password the browser remembered, or an
+  open session, to read published content or make changes through the REST API as
+  the visitor. Such a request can no longer do either.
+* Fixed: an address that begins like an exempt REST endpoint could return an
+  ordinary page or feed without a login.
+* Fixed: after logging out, the browser refused a correct password until the visitor
+  went to another page. Signing in at that prompt now works, and cancelling it shows
+  a signed-out message instead of another prompt. The password may still have to be
+  entered twice when the browser was already remembering one that it did not send
+  with the logout.
+* Fixed: a link on another site could sign a visitor out.
+* Fixed: opening /wp-admin/ directly signed the user in but sent them to the home
+  page instead of the dashboard.
+* Fixed: no password prompt appeared when a plugin that loads after this one printed
+  something while loading. Output from a plugin that loads earlier still has to be
+  fixed in that plugin.
+* Fixed: pages cached before Basic Authentication was turned on stayed public until
+  they expired. Activating or updating the plugin now clears the page cache and the
+  edge cache, and tries the edge cache again later if clearing it fails.
+* The plugin header now declares the PHP and WordPress versions it requires.
 
 = 1.0.6 =
 * Fixed: the WP Admin button in MyPressable (Pressable OnePress Login) ended in a

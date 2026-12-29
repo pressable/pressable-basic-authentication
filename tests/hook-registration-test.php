@@ -76,6 +76,10 @@ function wp_doing_cron() {
 	return ! empty( $GLOBALS['wp_doing_cron'] );
 }
 
+function did_action( $hook ) {
+	return 0;
+}
+
 require __DIR__ . '/../pressable-basic-authentication.php';
 
 $failures = array();
@@ -98,24 +102,33 @@ function check( $passed, $description ) {
 	echo "  FAIL  $description\n";
 }
 
+preg_match( '/^Version: (\S+)/m', file_get_contents( __DIR__ . '/../pressable-basic-authentication.php' ), $header );
+check( Pressable_Basic_Auth::VERSION === ( $header[1] ?? '' ), 'the VERSION constant matches the plugin header' );
+
 /**
  * Finds the hook a given method of the plugin class was registered against.
  *
+ * A method registered twice counts as not found: a second hook could run it at a time
+ * the assertions below never look at.
+ *
  * @param string $method Method name.
- * @return array|null The recorded registration, or null when unregistered.
+ * @return array|null The recorded registration, or null unless there is exactly one.
  */
 function registration_for( $method ) {
+	$registrations = array();
+
 	foreach ( $GLOBALS['hooks'] as $registration ) {
 		if ( is_array( $registration['callback'] ) && $registration['callback'][1] === $method ) {
-			return $registration;
+			$registrations[] = $registration;
 		}
 	}
 
-	return null;
+	return 1 === count( $registrations ) ? $registrations[0] : null;
 }
 
 /**
- * Returns the source of one method of the plugin class.
+ * Returns the source of one method of the plugin class, without its comments, so that
+ * code named only in a comment does not satisfy an assertion.
  *
  * @param string $method Method name.
  * @return string
@@ -128,16 +141,25 @@ function source_of( $method ) {
 	$reflected = new ReflectionMethod( 'Pressable_Basic_Auth', $method );
 	$lines     = file( $reflected->getFileName() );
 
-	return implode(
+	$source    = implode(
 		'',
 		array_slice( $lines, $reflected->getStartLine() - 1, $reflected->getEndLine() - $reflected->getStartLine() + 1 )
 	);
+	$code      = '';
+
+	foreach ( array_slice( token_get_all( '<?php ' . $source ), 1 ) as $token ) {
+		if ( ! is_array( $token ) || ! in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+			$code .= is_array( $token ) ? $token[1] : $token;
+		}
+	}
+
+	return $code;
 }
 
 echo "Basic Auth hook registration\n";
 
 $logout = registration_for( 'handle_logout_request' );
-check( null !== $logout, 'the logout handler is registered' );
+check( null !== $logout, 'the logout handler is registered exactly once' );
 check( null !== $logout && 'init' === $logout['hook'], "the logout handler is hooked to 'init'" );
 
 $boot = registration_for( 'init' );
@@ -172,22 +194,26 @@ check(
 // handling it would suppress the spurious session -- so the symptom it was added
 // for would look fixed -- while also skipping the 401, readmitting the
 // unauthenticated caller the logout move excluded. Below the cookie calls it would
-// be inert. Anchoring on the LAST send_auth_headers() rather than wp_authenticate()
+// be inert. The sign-in after a logout sits between the two and is covered by
+// tests/integration. Anchoring on the LAST send_auth_headers() rather than wp_authenticate()
 // is deliberate: between the two, a guard still clears every ordering check yet lets
 // INVALID credentials bypass the challenge.
 $force          = source_of( 'force_basic_authentication' );
 $guard_at       = strpos( $force, "\$_GET['basic-auth-logout']" );
 $last_challenge = strrpos( $force, 'send_auth_headers(' );
-$cookie_at      = strpos( $force, 'wp_set_auth_cookie(' );
+$cookie_at      = strrpos( $force, 'sign_in_user(' );
 
 check(
 	false !== $guard_at && false !== $last_challenge && $guard_at > $last_challenge,
 	'the logout guard sits after every credential challenge, so a logout still requires valid credentials'
 );
 
+// The first mention is the sign-in after a logout, so the guard is the last one.
+$guard_at = strrpos( $force, "\$_GET['basic-auth-logout']" );
+
 check(
 	false !== $guard_at && false !== $cookie_at && $guard_at < $cookie_at,
-	'the logout guard sits before wp_set_auth_cookie(), so a logout establishes no session'
+	'the logout guard sits before the sign-in, so a logout establishes no session'
 );
 
 // Position alone would be satisfied by a guard whose body no longer returns.

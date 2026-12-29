@@ -20,6 +20,8 @@ if ( 'cli-server' !== php_sapi_name() ) {
 }
 
 define( 'ABSPATH', __DIR__ );
+define( 'COOKIEPATH', '/' );
+define( 'COOKIE_DOMAIN', false );
 
 // Mirrors the values tests/onepress-dispatch-test.php mints its token from.
 const DISPATCH_SECRET  = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
@@ -47,15 +49,20 @@ function do_action( $hook ) {
 	}
 }
 
+// The test signs a multisite Super Admin in with this header.
 function is_multisite() {
-	return false;
+	return isset( $_SERVER['HTTP_X_TEST_SUPER_ADMIN'] );
 }
 
 function is_super_admin() {
-	return false;
+	return is_multisite();
 }
 
 function is_user_logged_in() {
+	return is_multisite();
+}
+
+function is_ssl() {
 	return false;
 }
 
@@ -98,6 +105,19 @@ final class Pressable_OnePress_Login_Plugin {
 		echo 'ONEPRESS-HANDLED';
 		exit;
 	}
+}
+
+function did_action( $hook ) {
+	return 0;
+}
+
+// The caches were already cleared for this version, and no retry is waiting.
+function get_option( $name, $default_value = false ) {
+	return Pressable_Basic_Auth::VERSION_OPTION === $name ? Pressable_Basic_Auth::VERSION : $default_value;
+}
+
+function get_site_option( $name, $default_value = false ) {
+	return $default_value;
 }
 
 require __DIR__ . '/../../pressable-basic-authentication.php';

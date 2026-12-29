@@ -83,15 +83,16 @@ if ( ! $ready ) {
  *
  * @param string $path       Request path and query.
  * @param string $user_agent User-Agent header to send.
- * @return array{status: int, challenged: bool, body: string}
+ * @param string $extra      Further request headers, each ending in CRLF.
+ * @return array{status: int, challenged: bool, body: string, headers: string[]}
  */
-function dispatch( $path, $user_agent = DISPATCH_UA ) {
+function dispatch( $path, $user_agent = DISPATCH_UA, $extra = '' ) {
 	global $port;
 
 	$context = stream_context_create(
 		array(
 			'http' => array(
-				'header'        => "User-Agent: $user_agent\r\n",
+				'header'        => "User-Agent: $user_agent\r\n$extra",
 				'ignore_errors' => true,
 				'timeout'       => 10,
 			),
@@ -106,6 +107,7 @@ function dispatch( $path, $user_agent = DISPATCH_UA ) {
 		'status'     => $status,
 		'challenged' => (bool) preg_grep( '/^WWW-Authenticate: Basic/i', $headers ),
 		'body'       => $body,
+		'headers'    => $headers,
 	);
 }
 
@@ -129,6 +131,18 @@ foreach ( array(
 		"a request with $description is challenged before OnePress"
 	);
 }
+
+// A password remembered from before the button was pressed is first seen here. Left
+// unrecorded, it would sign a Super Admin back in after they log out.
+$response = dispatch(
+	'/wp-admin/',
+	DISPATCH_UA,
+	"X-Test-Super-Admin: 1\r\nCookie: pressable_basic_auth_password=none\r\nAuthorization: Basic " . base64_encode( 'admin:password' ) . "\r\n"
+);
+check(
+	200 === $response['status'] && (bool) preg_grep( '/^Set-Cookie: pressable_basic_auth_password=held/i', $response['headers'] ),
+	"a signed-in Super Admin's password is recorded"
+);
 
 echo "\n";
 
