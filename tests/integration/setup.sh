@@ -28,6 +28,8 @@ wp config create --force --skip-check --quiet \
 	--dbhost="${DB_HOST:-127.0.0.1}" --dbname="${DB_NAME:-basic_auth_test}" \
 	--dbuser="${DB_USER:-root}" --dbpass="${DB_PASSWORD:-root}" --extra-php <<'PHP'
 define( 'WP_ENVIRONMENT_TYPE', 'local' );
+define( 'WP_DEBUG', true );
+define( 'WP_DEBUG_DISPLAY', false );
 define( 'DISABLE_WP_CRON', true );
 define( 'WP_HTTP_BLOCK_EXTERNAL', true );
 define( 'AUTOMATIC_UPDATER_DISABLED', true );

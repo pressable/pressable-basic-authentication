@@ -76,8 +76,6 @@ function wp_doing_cron() {
 	return ! empty( $GLOBALS['wp_doing_cron'] );
 }
 
-function register_activation_hook( $file, $callback ) {}
-
 require __DIR__ . '/../pressable-basic-authentication.php';
 
 $failures = array();
@@ -202,6 +200,9 @@ check(
 	false !== $guard_at && false !== $last_challenge && $guard_at > $last_challenge,
 	'the logout guard sits after every credential challenge, so a logout still requires valid credentials'
 );
+
+// The first mention is the sign-in after a logout, so the guard is the last one.
+$guard_at = strrpos( $force, "\$_GET['basic-auth-logout']" );
 
 check(
 	false !== $guard_at && false !== $cookie_at && $guard_at < $cookie_at,

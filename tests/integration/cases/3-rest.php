@@ -68,6 +68,22 @@ check( 400 === $browser->request( '/wp-json/wp/v2/posts?status=draft' )->status,
 $response = $browser->request( '/wp-json/wp/v2/posts', array( 'body' => array( 'title' => 'Forged', 'status' => 'draft' ) ) );
 check( 401 === $response->status, 'without a nonce WordPress still refuses to save' );
 
+// WordPress leaves the port out of the origins it allows.
+$own_origin = 'http://' . parse_url( $site_url, PHP_URL_HOST );
+
+foreach (
+	array(
+		'Origin: https://other.example'  => 401,
+		'Origin: null'                   => 401,
+		"Origin: $own_origin"            => 200,
+		'Sec-Fetch-Site: cross-site'     => 401,
+		'Sec-Fetch-Site: same-site'      => 401,
+		'Sec-Fetch-Site: same-origin'    => 200,
+	) as $header => $status
+) {
+	check( $status === $browser->request( '/wp-json/wp/v2/posts', array( 'headers' => array( $header ) ) )->status, "a session without a nonce gets $status with \"$header\"" );
+}
+
 wp( 'plugin', 'activate', 'zz-signed-request' );
 $response = $anonymous->request( '/wp-json/wp/v2/posts', array( 'headers' => array( 'X-Test-Signature: valid' ) ) );
 check( 200 === $response->status, 'a request signed for the site, with no user, is accepted' );

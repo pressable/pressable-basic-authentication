@@ -36,8 +36,6 @@ function add_filter( $hook, $callback, $priority = 10, $accepted_args = 1 ) {
 	add_action( $hook, $callback, $priority, $accepted_args );
 }
 
-function register_activation_hook( $file, $callback ) {}
-
 function do_action( $hook ) {
 	$by_priority = $GLOBALS['wp_filter'][ $hook ] ?? array();
 	ksort( $by_priority );

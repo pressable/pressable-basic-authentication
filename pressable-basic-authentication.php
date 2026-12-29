@@ -72,17 +72,9 @@ class Pressable_Basic_Auth {
 		// not defined yet. Hooking to `init` drops the dependency on load order
 		// entirely: every `plugins_loaded` callback has completed by then.
 		//
-		// The cost of running this late is that output may already have been sent:
-		// anything echoed while plugins load -- a `_doing_it_wrong()` notice under
-		// WP_DEBUG display, a stray BOM -- makes the 401 header and the cookie
-		// clearing below fail, leaving a 200 with no challenge. wp_logout() itself
-		// still runs, so the session is destroyed server-side; what is lost is the
-		// browser-visible half. `plugins_loaded` at PHP_INT_MAX was measured as an
-		// alternative and degrades identically, because the output is emitted during
-		// that same hook. The two requirements are in tension: running after every
-		// `plugins_loaded` callback necessarily means running after any of them may
-		// have printed, and priority 1 -- the only position that avoids output -- is
-		// the position that causes the race above.
+		// Anything printed before then would stop the logout's 401 and cookies from being
+		// sent. hold_output() covers what is printed after this plugin loads, and the
+		// logout discards it. Only output from a plugin loaded earlier can still do that.
 		add_action( 'init', array( $this, 'handle_logout_request' ), 1 );
 
 		// Add filter for logout URL.
@@ -102,17 +94,32 @@ class Pressable_Basic_Auth {
 		add_filter( 'rest_authentication_errors', array( $this, 'note_rest_authentication' ), 99 );
 		add_filter( 'rest_authentication_errors', array( $this, 'require_rest_authentication' ), PHP_INT_MAX );
 
+		// Not the activation hook, which WordPress runs before it marks the plugin active:
+		// a visitor in between would have an open page cached again.
+		add_action( 'activated_plugin', array( $this, 'handle_activation' ) );
+
 		// WordPress hands a REST request to the REST API at priority 10 and exits.
 		add_action( 'parse_request', array( $this, 'challenge_unless_rest' ), 11 );
 	}
 
 	/**
-	 * Clears cached pages when the plugin is activated.
+	 * Clears cached pages once this plugin has been activated.
+	 *
+	 * @param string $plugin The plugin that was activated.
+	 */
+	public function handle_activation( $plugin ) {
+		if ( plugin_basename( __FILE__ ) === $plugin ) {
+			$this->clear_page_caches();
+		}
+	}
+
+	/**
+	 * Clears the page cache and the edge cache.
 	 *
 	 * A page cached while the site was open is served without running WordPress, so it
 	 * stays public after protection is turned on until it expires.
 	 */
-	public static function clear_page_caches() {
+	private function clear_page_caches() {
 		// WP Cloud's page cache keeps its pages in the object cache.
 		wp_cache_flush();
 
@@ -144,6 +151,9 @@ class Pressable_Basic_Auth {
 
 	/**
 	 * Passes held output on, in its original place.
+	 *
+	 * A later "headers already sent" warning then names this file as the source of the
+	 * output, not the plugin that printed it.
 	 */
 	private function release_output() {
 		// A plugin that opened a buffer of its own and left it open owns the top level.
@@ -178,7 +188,12 @@ class Pressable_Basic_Auth {
 				return;
 			}
 
-			$this->release_output();
+			// OnePress sets its cookies and redirects at a later priority, so anything
+			// released now would stop them. PHP passes the output on when it exits.
+			if ( ! $this->is_valid_onepress_login_request() ) {
+				$this->release_output();
+			}
+
 			return;
 		}
 
@@ -222,8 +237,9 @@ class Pressable_Basic_Auth {
 			return $result;
 		}
 
+		// Output stays held: WordPress has not sent the status and headers of its answer
+		// yet. PHP passes it on at the end of the request.
 		if ( is_wp_error( $result ) || $this->is_rest_request_allowed() ) {
-			$this->release_output();
 			return $result;
 		}
 
@@ -255,7 +271,27 @@ class Pressable_Basic_Auth {
 		// WordPress treats a request without a nonce as anonymous even when the visitor is
 		// signed in. A theme's own script reads public content that way, so a valid session
 		// opens the gate, and WordPress still answers as it would any anonymous visitor.
-		return (bool) wp_validate_auth_cookie( '', 'logged_in' );
+		return ! $this->is_sent_by_another_site() && wp_validate_auth_cookie( '', 'logged_in' );
+	}
+
+	/**
+	 * Whether a page on another site made the visitor's browser send this request.
+	 *
+	 * WordPress lets any origin read a REST response along with the visitor's cookies, and
+	 * serves it as a script on request, so without a nonce the session alone would let
+	 * another site read this one through a signed-in visitor.
+	 *
+	 * @return bool
+	 */
+	private function is_sent_by_another_site() {
+		$origin = get_http_origin();
+
+		if ( $origin ) {
+			return ! is_allowed_http_origin( $origin );
+		}
+
+		// Loading a script sends no Origin header. Browsers describe it here instead.
+		return ! in_array( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'none', array( 'none', 'same-origin' ), true );
 	}
 
 	/**
@@ -877,8 +913,6 @@ class Pressable_Basic_Auth {
 		return ( 'cli' === php_sapi_name() || ( defined( 'WP_CLI' ) && WP_CLI ) );
 	}
 }
-
-register_activation_hook( __FILE__, array( 'Pressable_Basic_Auth', 'clear_page_caches' ) );
 
 // Initialize the plugin.
 new Pressable_Basic_Auth();

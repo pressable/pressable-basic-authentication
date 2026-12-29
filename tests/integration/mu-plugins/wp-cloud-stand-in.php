@@ -19,10 +19,12 @@ class Edge_Cache_Plugin {
 	}
 }
 
-add_action( 'activate_plugin', function () {
+// A visitor's page, cached at the last moment the plugin was still off.
+add_filter( 'pre_update_option_active_plugins', function ( $plugins ) {
 	wp_cache_set( 'page', 'cached', 'test' );
+	return $plugins;
 } );
 
 add_action( 'activated_plugin', function () {
 	update_option( 'test_page_cache', false === wp_cache_get( 'page', 'test' ) ? 'cleared' : 'kept' );
-} );
+}, PHP_INT_MAX );

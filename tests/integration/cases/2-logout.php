@@ -43,5 +43,8 @@ $logout               = logout_url( $browser->request( '/wp-admin/' ) );
 $browser->credentials = null;
 check( prompts( $browser->request( $logout ) ), 'logging out with only a session is challenged' );
 $browser->credentials = 'admin:' . PASSWORD;
-check( prompts( $browser->request( $logout ) ), 'a remembered password sent automatically does not sign the user back in' );
+$response = $browser->request( $logout );
+check( prompts( $response ), 'a remembered password sent automatically does not sign the user back in' );
+// WordPress clears a cookie by setting it to a space.
+check( ! preg_grep( '/^wordpress_logged_in_[^=]*=(?!%20|\+| )[^;]/', $response->headers['set-cookie'] ?? array() ), 'nor does it start a session first' );
 check( 302 === $browser->request( $logout )->status, 'the password typed after that is accepted' );
