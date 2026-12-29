@@ -57,3 +57,10 @@ check( $retry_at() > time(), 'and a second failure is noted again' );
 
 wp( 'option', 'update', 'test_edge_purge_fails', '0', '--skip-plugins' );
 check( $visit_when_due() && 0 === $retry_at(), 'nothing is repeated once it has worked' );
+
+wp( 'option', 'update', 'pressable_basic_auth_version', '1.0.6', '--skip-plugins' );
+wp( 'option', 'update', 'test_die_after_version', '1', '--skip-plugins' );
+( new Browser() )->request( '/' );
+wp( 'option', 'update', 'test_die_after_version', '0', '--skip-plugins' );
+check( $retry_at() > time(), 'a request that dies once the version is recorded still leaves a retry' );
+check( $visit_when_due() && 0 === $retry_at(), 'and that retry clears the edge cache' );

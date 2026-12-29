@@ -111,9 +111,9 @@ function did_action( $hook ) {
 	return 0;
 }
 
-// The caches were already cleared for this version.
-function get_option( $name ) {
-	return Pressable_Basic_Auth::VERSION;
+// The caches were already cleared for this version, and no retry is waiting.
+function get_option( $name, $default_value = false ) {
+	return Pressable_Basic_Auth::VERSION_OPTION === $name ? Pressable_Basic_Auth::VERSION : $default_value;
 }
 
 function get_site_option( $name, $default_value = false ) {

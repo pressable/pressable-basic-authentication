@@ -20,6 +20,13 @@ class Edge_Cache_Plugin {
 	}
 }
 
+// A request killed as soon as the new version has been recorded.
+add_action( 'update_option_pressable_basic_auth_version', function () {
+	if ( get_option( 'test_die_after_version' ) ) {
+		exit;
+	}
+} );
+
 // A visitor's page, cached at the last moment the plugin was still off.
 add_filter( 'pre_update_option_active_plugins', function ( $plugins ) {
 	wp_cache_set( 'page', 'cached', 'test' );

@@ -157,6 +157,7 @@ class Pressable_Basic_Auth {
 			update_site_option( self::NETWORK_ACTIVATION_OPTION, uniqid() );
 		}
 
+		$this->note_edge_cache_uncleared();
 		update_option( self::VERSION_OPTION, $this->version_to_record() );
 		$this->clear_page_caches();
 	}
@@ -174,6 +175,8 @@ class Pressable_Basic_Auth {
 		if ( $version === get_option( self::VERSION_OPTION ) ) {
 			return;
 		}
+
+		$this->note_edge_cache_uncleared();
 
 		// True for only one of several requests that arrive together.
 		if ( update_option( self::VERSION_OPTION, $version ) ) {
@@ -203,27 +206,23 @@ class Pressable_Basic_Auth {
 	}
 
 	/**
-	 * Clears the edge cache.
+	 * Records that the edge cache still has to be cleared.
 	 *
-	 * The purge is a network request, and the version is recorded before it. If it fails
-	 * and is not repeated, the pages stay public until they expire.
+	 * Done before the version is recorded. A request that dies after that would otherwise
+	 * leave the pages public until they expire, with nothing to show it.
+	 */
+	private function note_edge_cache_uncleared() {
+		update_option( self::EDGE_CACHE_RETRY_OPTION, time() + 5 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * Clears the edge cache. The purge is a network request, so it can fail.
 	 */
 	private function clear_edge_cache() {
 		// Provided by WP Cloud. Absent elsewhere, and on a site without an edge cache.
-		if ( ! is_callable( array( 'Edge_Cache_Plugin', 'get_instance' ) ) ) {
-			return;
-		}
+		$edge_cache = is_callable( array( 'Edge_Cache_Plugin', 'get_instance' ) ) ? Edge_Cache_Plugin::get_instance() : null;
 
-		$edge_cache = Edge_Cache_Plugin::get_instance();
-
-		if ( ! is_callable( array( $edge_cache, 'purge_domain_now' ) ) ) {
-			return;
-		}
-
-		// Set beforehand, so that a request that dies during the purge is repeated too.
-		update_option( self::EDGE_CACHE_RETRY_OPTION, time() + 5 * MINUTE_IN_SECONDS );
-
-		if ( false !== $edge_cache->purge_domain_now( 'basic-auth' ) ) {
+		if ( ! is_callable( array( $edge_cache, 'purge_domain_now' ) ) || false !== $edge_cache->purge_domain_now( 'basic-auth' ) ) {
 			delete_option( self::EDGE_CACHE_RETRY_OPTION );
 		}
 	}
