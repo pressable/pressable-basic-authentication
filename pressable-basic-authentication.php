@@ -46,6 +46,14 @@ class Pressable_Basic_Auth {
 	private $rest_authenticated = false;
 
 	/**
+	 * Whether this request signed the user in with a password, rather than arriving with
+	 * a session.
+	 *
+	 * @var bool
+	 */
+	private $signed_in_with_password = false;
+
+	/**
 	 * Output buffer level opened by hold_output(), or 0 when none is held.
 	 *
 	 * @var int
@@ -226,14 +234,15 @@ class Pressable_Basic_Auth {
 	 *
 	 * Applies to every route except Jetpack's, not only the ones exempted by path: the
 	 * `rest_route` query argument overrides the path, so an exempt path can be used to
-	 * reach any route. A JSON error rather than a challenge, so that a script's request
+	 * reach any route. A request that another site's page makes is checked as well,
+	 * whatever its address. A JSON error rather than a challenge, so that a script's request
 	 * does not open a password prompt.
 	 *
 	 * @param WP_Error|null|true $result Result of WordPress's own authentication.
 	 * @return WP_Error|null|true
 	 */
 	public function require_rest_authentication( $result ) {
-		if ( ! $this->waived_by_path ) {
+		if ( ! $this->waived_by_path && ! $this->is_sent_by_another_site() ) {
 			return $result;
 		}
 
@@ -258,6 +267,13 @@ class Pressable_Basic_Auth {
 	 * @return bool
 	 */
 	private function is_rest_request_allowed() {
+		// A browser adds a remembered password to a request that another site makes, and
+		// WordPress asks for a nonce only when a cookie signed the user in. Accepting it
+		// would let that site act as the user.
+		if ( $this->signed_in_with_password && $this->is_sent_by_another_site() ) {
+			return false;
+		}
+
 		if ( $this->rest_authenticated || is_user_logged_in() ) {
 			return true;
 		}
@@ -290,8 +306,12 @@ class Pressable_Basic_Auth {
 			return ! is_allowed_http_origin( $origin );
 		}
 
-		// Loading a script sends no Origin header. Browsers describe it here instead.
-		return ! in_array( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'none', array( 'none', 'same-origin' ), true );
+		// Loading a script sends no Origin header. Browsers describe it here instead, except
+		// over plain HTTP and in older versions of Safari. WordPress only answers with a
+		// script when `_jsonp` is set, so without that there is nothing for a page to read.
+		$sent_by = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? ( isset( $_GET['_jsonp'] ) ? 'unknown' : 'none' );
+
+		return ! in_array( $sent_by, array( 'none', 'same-origin' ), true );
 	}
 
 	/**
@@ -433,6 +453,8 @@ class Pressable_Basic_Auth {
 
 		add_action( 'set_auth_cookie', $collect, 10, 5 );
 		add_action( 'set_logged_in_cookie', $collect, 10, 5 );
+
+		$this->signed_in_with_password = true;
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID );

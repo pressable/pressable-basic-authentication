@@ -184,7 +184,8 @@ foreach ( glob( __DIR__ . '/cases/*.php' ) as $case ) {
 	require $case;
 }
 
-if ( preg_match_all( '/PHP (Fatal error|Warning|Notice|Deprecated):.* in \S*pressable-basic-authentication\.php on line \d+/', file_get_contents( $log ), $errors ) ) {
+$from_plugin = '/PHP (Fatal error|Warning|Notice|Deprecated):.* in \S*pressable-basic-authentication\.php(?: on line |:)\d+/';
+if ( preg_match_all( $from_plugin, file_get_contents( $log ), $errors ) ) {
 	check( false, "the plugin raises no PHP errors:\n        " . implode( "\n        ", array_unique( $errors[0] ) ) );
 }
 

@@ -81,8 +81,21 @@ foreach (
 		'Sec-Fetch-Site: same-origin'    => 200,
 	) as $header => $status
 ) {
-	check( $status === $browser->request( '/wp-json/wp/v2/posts', array( 'headers' => array( $header ) ) )->status, "a session without a nonce gets $status with \"$header\"" );
+	foreach ( array( '/wp-json/wp/v2/posts', '/?rest_route=/wp/v2/posts' ) as $path ) {
+		check( $status === $browser->request( $path, array( 'headers' => array( $header ) ) )->status, "a session without a nonce gets $status for $path with \"$header\"" );
+	}
 }
+check( 401 === $browser->request( '/wp-json/wp/v2/posts?_jsonp=read' )->status, 'a session without a nonce is not answered with a script' );
+
+// A browser resends a remembered password with a form that another site submits, and
+// WordPress asks for no nonce when the user was not signed in by a cookie.
+$forged = array( 'body' => array( 'title' => 'Forged', 'status' => 'draft' ) );
+foreach ( array( '/wp/v2/posts', '/jetpack/v4/connection' ) as $route ) {
+	$response = ( new Browser( 'admin:' . PASSWORD ) )->request( "/?rest_route=$route", $forged + array( 'headers' => array( 'Origin: https://other.example' ) ) );
+	check( 401 === $response->status, "another site cannot use a remembered password on $route" );
+}
+$response = ( new Browser( 'admin:' . PASSWORD ) )->request( '/?rest_route=/wp/v2/posts', $forged );
+check( 201 === $response->status, 'a script that sends the password itself still can' );
 
 wp( 'plugin', 'activate', 'zz-signed-request' );
 $response = $anonymous->request( '/wp-json/wp/v2/posts', array( 'headers' => array( 'X-Test-Signature: valid' ) ) );

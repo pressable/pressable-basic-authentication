@@ -51,6 +51,9 @@ No manual installation is necessary.​
   read without a login through the WordPress REST API. It now needs a WordPress
   session, an application password or a request signed by Jetpack. Jetpack's own
   REST endpoints are unchanged.
+* Fixed: a page on another site could use a password the browser remembered, or an
+  open session, to send REST API requests as the visitor. Such a request is now
+  refused unless it carries a WordPress nonce.
 * Fixed: an address that begins like an exempt REST endpoint could return an
   ordinary page or feed without a login.
 * Fixed: after logging out, the browser refused a correct password until the visitor
