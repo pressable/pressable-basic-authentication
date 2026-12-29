@@ -3,7 +3,8 @@
 // in again from the prompt that follows works.
 
 $anonymous = new Browser();
-check( prompts( $anonymous->request( '/wp-login.php?action=logout&basic-auth-logout=1' ) ), 'an anonymous logout request is challenged' );
+$response  = $anonymous->request( '/wp-login.php?action=logout&basic-auth-logout=1' );
+check( prompts( $response ) && false === strpos( $response->body, 'signed out' ), 'an anonymous logout request gets the challenge, not the logout' );
 
 $response = ( new Browser( 'admin:wrong' ) )->request( '/?basic-auth-logout=1' );
 check( prompts( $response ) && false === strpos( $response->body, 'signed out' ), 'a logout request with a wrong password gets the challenge, not the logout' );
@@ -48,3 +49,12 @@ check( prompts( $response ), 'a remembered password sent automatically does not 
 // WordPress clears a cookie by setting it to a space.
 check( ! preg_grep( '/^wordpress_logged_in_[^=]*=(?!%20|\+| )[^;]/', $response->headers['set-cookie'] ?? array() ), 'nor does it start a session first' );
 check( 302 === $browser->request( $logout )->status, 'the password typed after that is accepted' );
+
+// Signed-in visitors are redirected away from wp-login.php, which must not catch a logout.
+$browser  = signed_in_browser();
+$session  = $browser->cookies();
+$response = $browser->request( '/wp-login.php?basic-auth-logout=1' );
+check( prompts( $response ) && false !== strpos( $response->body, 'signed out' ), 'a logout at wp-login.php is not redirected' );
+$stale = new Browser();
+$stale->restore_cookies( $session );
+check( prompts( $stale->request( '/' ) ), 'and it ends the session' );

@@ -50,7 +50,9 @@ No manual installation is necessary.​
 * Fixed: published posts, pages, comments, media links and author names could be
   read without a login through the WordPress REST API. It now needs a WordPress
   session, an application password or a request signed by Jetpack. Jetpack's own
-  REST endpoints are unchanged.
+  REST endpoints are unchanged. JavaScript on another domain can no longer call
+  these endpoints with an application password, because the check a browser makes
+  first carries no login.
 * Fixed: a page on another site could use a password the browser remembered, or an
   open session, to read published content or make changes through the REST API as
   the visitor. Such a request can no longer do either.

@@ -7,7 +7,7 @@
 #   SITE_DIR     where to install WordPress (default: a new temporary directory)
 #   SITE_URL     address it will be served on (default: http://127.0.0.1:8899)
 #   WP_VERSION   WordPress version (default: latest)
-#   DB_HOST, DB_NAME, DB_USER, DB_PASSWORD
+#   TEST_DB_HOST, TEST_DB_NAME, TEST_DB_USER, TEST_DB_PASSWORD
 #   PLUGIN_FILE  plugin file to test (default: the one in this checkout)
 
 set -euo pipefail
@@ -25,8 +25,8 @@ cd "$site_dir"
 # WP_ENVIRONMENT_TYPE is `local` because WordPress only offers application passwords
 # over HTTPS or in a local environment, and this site is served over plain HTTP.
 wp config create --force --skip-check --quiet \
-	--dbhost="${DB_HOST:-127.0.0.1}" --dbname="${DB_NAME:-basic_auth_test}" \
-	--dbuser="${DB_USER:-root}" --dbpass="${DB_PASSWORD:-root}" --extra-php <<'PHP'
+	--dbhost="${TEST_DB_HOST:-127.0.0.1}" --dbname="${TEST_DB_NAME:-basic_auth_test}" \
+	--dbuser="${TEST_DB_USER:-root}" --dbpass="${TEST_DB_PASSWORD:-root}" --extra-php <<'PHP'
 define( 'WP_ENVIRONMENT_TYPE', 'local' );
 define( 'WP_DEBUG', true );
 define( 'WP_DEBUG_DISPLAY', false );
@@ -40,7 +40,7 @@ php -r '
 	$db = new mysqli( $argv[1], $argv[2], $argv[3] );
 	$db->query( "DROP DATABASE IF EXISTS `$argv[4]`" );
 	$db->query( "CREATE DATABASE `$argv[4]`" );
-' "${DB_HOST:-127.0.0.1}" "${DB_USER:-root}" "${DB_PASSWORD:-root}" "${DB_NAME:-basic_auth_test}"
+' "${TEST_DB_HOST:-127.0.0.1}" "${TEST_DB_USER:-root}" "${TEST_DB_PASSWORD:-root}" "${TEST_DB_NAME:-basic_auth_test}"
 
 wp core install --url="$site_url" --title='Basic Auth test' --admin_user=admin \
 	--admin_password='correct horse' --admin_email=admin@example.test --skip-email --quiet
