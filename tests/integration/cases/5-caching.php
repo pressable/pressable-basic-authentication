@@ -28,4 +28,5 @@ wp( 'plugin', 'deactivate', 'zz-signed-request' );
 // An update replaces the files without activating the plugin again.
 wp( 'option', 'update', 'pressable_basic_auth_version', '1.0.6', '--skip-plugins' );
 ( new Browser() )->request( '/' );
-check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge' ), 'the first visit after an update clears the caches' );
+// Without --skip-plugins this command would itself clear the caches.
+check( 'basic-auth' === wp( 'option', 'get', 'test_edge_purge', '--skip-plugins' ), 'the first visit after an update clears the caches' );

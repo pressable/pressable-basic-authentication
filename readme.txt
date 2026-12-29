@@ -19,7 +19,7 @@ The Pressable Basic Authentication plugin enforces HTTP Basic Authentication acr
 * Allows super administrators to bypass authentication for seamless management.
 * Lets the MyPressable WP Admin button sign in: a request carrying a valid, unexpired Pressable OnePress Login token passes, while that plugin is active.
 * Integrates with WordPress's authentication system for user verification.
-* Requires a login for the WordPress REST API: a WordPress session or, under /wp-json/, an application password or a request signed by Jetpack.
+* Requires a login for the WordPress REST API: a WordPress session or, for /wp-json/wp/v2 and /wp-json/wp/v3, an application password or a request signed by Jetpack.
 * Provides a mechanism to log out of Basic Authentication sessions.​
 
 == Frequently Asked Questions ==​
@@ -49,8 +49,8 @@ No manual installation is necessary.​
 = 1.0.7 =
 * Fixed: published posts, pages, comments, media links and author names could be
   read without a login through the WordPress REST API. It now needs a WordPress
-  session or, under /wp-json/, an application password or a request signed by
-  Jetpack. Jetpack's own REST endpoints are unchanged. JavaScript on another domain
+  session or, for /wp-json/wp/v2 and /wp-json/wp/v3, an application password or a
+  request signed by Jetpack. Jetpack's own REST endpoints are unchanged. JavaScript on another domain
   can no longer call these endpoints with an application password, because the check
   a browser makes first carries no login.
 * Fixed: a page on another site could use a password the browser remembered, or an
@@ -63,6 +63,7 @@ No manual installation is necessary.​
   a signed-out message instead of another prompt. After signing in without a
   password, for example with the WP Admin button, the first password typed after
   logging out still has to be entered twice.
+* Fixed: a link on another site could sign a visitor out.
 * Fixed: opening /wp-admin/ directly signed the user in but sent them to the home
   page instead of the dashboard.
 * Fixed: no password prompt appeared when a plugin that loads after this one printed

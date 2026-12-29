@@ -37,6 +37,11 @@ class Pressable_Basic_Auth {
 	const VERSION_OPTION = 'pressable_basic_auth_version';
 
 	/**
+	 * Network option that changes each time the plugin is activated for a whole network.
+	 */
+	const NETWORK_ACTIVATION_OPTION = 'pressable_basic_auth_network_activation';
+
+	/**
 	 * Cookie recording that a logout has already made the browser drop its password.
 	 */
 	const LOGOUT_COOKIE = 'pressable_basic_auth_logout';
@@ -115,7 +120,7 @@ class Pressable_Basic_Auth {
 
 		// Not the activation hook, which WordPress runs before it marks the plugin active:
 		// a visitor in between would have an open page cached again.
-		add_action( 'activated_plugin', array( $this, 'handle_activation' ) );
+		add_action( 'activated_plugin', array( $this, 'handle_activation' ), 10, 2 );
 
 		// WordPress hands a REST request to the REST API at priority 10 and exits.
 		add_action( 'parse_request', array( $this, 'challenge_unless_rest' ), 11 );
@@ -124,31 +129,50 @@ class Pressable_Basic_Auth {
 	/**
 	 * Clears cached pages once this plugin has been activated.
 	 *
-	 * @param string $plugin The plugin that was activated.
+	 * @param string $plugin       The plugin that was activated.
+	 * @param bool   $network_wide Whether it was activated for every site of a network.
 	 */
-	public function handle_activation( $plugin ) {
-		if ( plugin_basename( __FILE__ ) === $plugin ) {
-			update_option( self::VERSION_OPTION, self::VERSION );
-			$this->clear_page_caches();
+	public function handle_activation( $plugin, $network_wide = false ) {
+		if ( plugin_basename( __FILE__ ) !== $plugin ) {
+			return;
 		}
+
+		if ( $network_wide ) {
+			// This runs on one site only. The others see the change on their next visit.
+			update_site_option( self::NETWORK_ACTIVATION_OPTION, uniqid() );
+		}
+
+		update_option( self::VERSION_OPTION, $this->version_to_record() );
+		$this->clear_page_caches();
 	}
 
 	/**
-	 * Clears cached pages the first time a new version runs.
+	 * Clears cached pages the first time a new version, or a new network activation, runs.
 	 *
 	 * An update does not activate the plugin again, and a REST answer cached while an
 	 * older version left the REST API open is served without running WordPress. The
 	 * option belongs to one site, so each site of a network clears its own domain.
 	 */
 	private function clear_page_caches_after_update() {
-		if ( self::VERSION === get_option( self::VERSION_OPTION ) ) {
+		$version = $this->version_to_record();
+
+		if ( $version === get_option( self::VERSION_OPTION ) ) {
 			return;
 		}
 
 		// True for only one of several requests that arrive together.
-		if ( update_option( self::VERSION_OPTION, self::VERSION ) ) {
+		if ( update_option( self::VERSION_OPTION, $version ) ) {
 			$this->clear_page_caches();
 		}
+	}
+
+	/**
+	 * The version, followed on a network by its latest network-wide activation.
+	 *
+	 * @return string
+	 */
+	private function version_to_record() {
+		return self::VERSION . ( is_multisite() ? get_site_option( self::NETWORK_ACTIVATION_OPTION, '' ) : '' );
 	}
 
 	/**
@@ -381,7 +405,8 @@ class Pressable_Basic_Auth {
 			return;
 		}
 
-		if ( ! isset( $_GET['basic-auth-logout'] ) ) {
+		// A link on another site must not be able to sign the visitor out.
+		if ( ! isset( $_GET['basic-auth-logout'] ) || $this->is_sent_by_another_site() ) {
 			return;
 		}
 

@@ -58,3 +58,9 @@ check( prompts( $response ) && false !== strpos( $response->body, 'signed out' )
 $stale = new Browser();
 $stale->restore_cookies( $session );
 check( prompts( $stale->request( '/' ) ), 'and it ends the session' );
+
+// A link on another site.
+$browser = signed_in_browser();
+$browser->request( '/?basic-auth-logout=1', array( 'headers' => array( 'Sec-Fetch-Site: cross-site', 'Sec-Fetch-Mode: navigate' ) ) );
+$browser->credentials = null;
+check( 200 === $browser->request( '/' )->status, 'another site cannot sign the visitor out' );
