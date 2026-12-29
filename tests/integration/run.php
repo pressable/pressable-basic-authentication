@@ -161,7 +161,14 @@ function signed_in_browser() {
 	return $browser;
 }
 
-$port   = parse_url( $site_url, PHP_URL_PORT ) ?: 80;
+$port = parse_url( $site_url, PHP_URL_PORT ) ?: 80;
+
+// Another server on the port would answer the tests in place of the one started below.
+if ( @fsockopen( '127.0.0.1', $port ) ) {
+	fwrite( STDERR, "Port $port is already in use.\n" );
+	exit( 2 );
+}
+
 $log    = tempnam( sys_get_temp_dir(), 'basic-auth-server' );
 $server = proc_open(
 	array( PHP_BINARY, '-d', 'output_buffering=0', '-S', "127.0.0.1:$port", '-t', $site_dir, __DIR__ . '/router.php' ),
@@ -177,6 +184,11 @@ register_shutdown_function(
 
 for ( $attempt = 0; $attempt < 50 && ! @fsockopen( '127.0.0.1', $port ); $attempt++ ) {
 	usleep( 100000 );
+}
+
+if ( 50 === $attempt || ! proc_get_status( $server )['running'] ) {
+	fwrite( STDERR, "The test server did not start:\n" . file_get_contents( $log ) );
+	exit( 2 );
 }
 
 foreach ( glob( __DIR__ . '/cases/*.php' ) as $case ) {

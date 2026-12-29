@@ -20,7 +20,10 @@ plugin_file="${PLUGIN_FILE:-$root/pressable-basic-authentication.php}"
 mkdir -p "$site_dir"
 cd "$site_dir"
 
-[ -f wp-load.php ] || wp core download --version="${WP_VERSION:-latest}" --quiet
+# A reused SITE_DIR keeps its WordPress unless another version is asked for.
+if [ ! -f wp-load.php ] || [ "${WP_VERSION:-$(wp core version)}" != "$(wp core version)" ]; then
+	wp core download --version="${WP_VERSION:-latest}" --force --quiet
+fi
 
 # WP_ENVIRONMENT_TYPE is `local` because WordPress only offers application passwords
 # over HTTPS or in a local environment, and this site is served over plain HTTP.
