@@ -240,7 +240,7 @@ class Pressable_Basic_Auth {
 			return;
 		}
 
-		// True for only one of several requests that arrive together.
+		// Skips a request that writes the same time as another. An extra purge does no harm.
 		if ( update_option( self::EDGE_CACHE_RETRY_OPTION, time() + 5 * MINUTE_IN_SECONDS ) ) {
 			$this->clear_edge_cache();
 		}
